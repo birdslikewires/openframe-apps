@@ -21,7 +21,7 @@ write_config() {
 	local name general_vol alsa_vol card control c n names=()
 	name=$(sed -n 's/^PRETTY_HOSTNAME=//p' "$INFO" 2>/dev/null | sed 's/^"\(.*\)"$/\1/; s/\\\(.\)/\1/g')
 	[ -n "$name" ] || name=OpenFrame
-	# The volume. Mixed (the speaker, or a DAC whose volume the OpenFrame sets), the sender's volume is the OpenFrame's: shairport-sync sets the card's own volume control (the one Settings and the status bar set, found as of-audio finds it: Master, PCM, Speaker or Headphone, else the first with a volume, which is of-audio's software one, OpenFrame, on a DAC with none of its own) and leaves the sound as it is. Direct to a DAC (ALSA's default is the DAC itself), the sender's volume is ignored altogether, so nothing changes the sound on its way. Without a control to set (someone's own asound.conf, say), shairport-sync's own volume.
+	# The volume. Mixed (the speaker, or a DAC whose volume the OpenFrame sets), the sender's volume is the OpenFrame's: shairport-sync sets the card's own volume control (the one Settings and the status bar set, found as of-audio finds it: Master, PCM, Speaker or Headphone, else the first with a volume, which is of-audio's software one, OpenFrame, on a DAC with none of its own: a playback volume, or one ALSA calls just a volume, as it does OpenFrame, having no Playback in its name) and leaves the sound as it is. Direct to a DAC (ALSA's default is the DAC itself), the sender's volume is ignored altogether, so nothing changes the sound on its way. Without a control to set (someone's own asound.conf, say), shairport-sync's own volume.
 	general_vol='ignore_volume_control = "yes";' alsa_vol=""
 	if ! grep -q '^[[:space:]]*slave\.pcm "hw:' "$ASOUND" 2>/dev/null; then
 		general_vol=""
@@ -31,7 +31,7 @@ write_config() {
 		control=""
 		for c in Master PCM Speaker Headphone "${names[@]}"; do
 			for n in "${names[@]}"; do
-				[ "$n" = "$c" ] && HOME=/nonexistent amixer ${card:+-c "$card"} sget "$n" 2>/dev/null | grep -q '^  Capabilities:.*pvolume' && { control=$n; break 2; }
+				[ "$n" = "$c" ] && HOME=/nonexistent amixer ${card:+-c "$card"} sget "$n" 2>/dev/null | grep -qE '^  Capabilities:.* p?volume( |$)' && { control=$n; break 2; }
 			done
 		done
 		[ -n "$control" ] && alsa_vol="mixer_control_name = \"$(esc "$control")\";${card:+ mixer_device = \"hw:$(esc "$card")\";}"
