@@ -4,40 +4,40 @@ Hash: SHA512
 Architectures: all i386
 Codename: trixie-testing
 Components: main
-Date: Sat, 28 Nov 2026 13:07:20 +0000
+Date: Sat, 28 Nov 2026 13:23:08 +0000
 Description: OpenFrame Apps packages before release, for test units
 Label: OpenFrame Apps testing
 Origin: OpenFrame Apps
 Suite: trixie-testing
 MD5Sum:
- 18bfa8bb5c000d93ce678512853ee46a             1549 Release
+ d16725168392081352576296528fdd07             1549 Release
  d41d8cd98f00b204e9800998ecf8427e                0 main/binary-i386/Packages
- 9c14916fc2be1c7b10747ada21f26b35               29 main/binary-i386/Packages.gz
+ beb81faea36f1104959274992efbfa55               29 main/binary-i386/Packages.gz
 SHA1:
- f948cdc07cb45c4466287fbde7e85cbd9c9829b3             1549 Release
+ ab66bdb2dc847aaa39f5a8678e5737386c059126             1549 Release
  da39a3ee5e6b4b0d3255bfef95601890afd80709                0 main/binary-i386/Packages
- 3f5fa071106126be21b5fc5b79932bc06cbc6d80               29 main/binary-i386/Packages.gz
+ 43a2190a23966dc4792e71386f42ad3d348b3feb               29 main/binary-i386/Packages.gz
 SHA256:
- a14d96d0127c655ebaa6e4ef139f4fcea8b0cad0d90e8448fa7629719cdd3d97             1549 Release
+ 460e1c8859fb1540c5b4572248ee6493840425f790ed9b0739ab603fe28ccd97             1549 Release
  e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855                0 main/binary-i386/Packages
- d00358d2e9a48dda44bedf7c0acbe0b18d9537cdcd6cb56b83007ab95efcb91f               29 main/binary-i386/Packages.gz
+ 3fa4fd0a5b4ba15d6500889735a0d642fe9b7d9f0ff287872448b87de73f738b               29 main/binary-i386/Packages.gz
 SHA512:
- 4cd09cdf7c0755ce2ac40fa44df0bfe240f2229e6ace03125a28e76fddc7acce4399671d7240e7d7ea6ac4a0901cb952d761c5bdcd65e4319c4ad453d46152a0             1549 Release
+ 68213d67fd693e34d5773733a4ff4ed98417b35300b8aff4d80b957323c80b9a7692c77b7533555dab1008c05b56340691bb1b2fe04e60e95d502a8175aec5f1             1549 Release
  cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e                0 main/binary-i386/Packages
- 898e873b67cb0c1b98cc6b1c8c124fa599c72b9f8dfe3898f04b3d45d0f2dde135047586608e61106405bcabedfedcb8bd55f12fd335abe7e3e7cc8b0dcf2ca6               29 main/binary-i386/Packages.gz
+ 653202992d70c04af081c1e2996f5d4db1f9428d7b37e81b5c4cfe7a7af2fcd5901b5d2084fb5e540cc7091ede66b1367f6f6dad15132c6da0df1f7c664a820e               29 main/binary-i386/Packages.gz
 -----BEGIN PGP SIGNATURE-----
 
-iQIzBAEBCgAdFiEEsXzkudRmZFj/+62ZwKCkQzM9wvYFAmsK0ggACgkQwKCkQzM9
-wvaFahAAjxnbt07fyYA1rm6IB0XLmHp1EngSK10mvRmFF0eqxNfyPiw8iLuvPtdq
-EMUYYlKI86O6zNjwwte/HFPD2YiyCh0as0PYdPqoidQcDRqgrAVdJHyJtQRUxoS2
-tTThKIl9J11ACsY2ru9DPh6lkX6sQxlEscADlYTUT8aLYF/UQ3sYizOl/QcXGATd
-VotKo32EjBOrRoh1TZ8DcQrwN/F4KuWVOI68c+ysZ+RJ5GFQ0Pkl1eNu168834q+
-7vO6T/YK4eirFHSo8eotLxeI0PMrgBwy+KavSwr2nBa0aYlSaNT1Y8i6mQhJWjos
-B51bIa8dST6r597sWtqVAicfqIwJEMmfwLxg0VeX4IaaSTrmpwX7mqOGU2itv2EV
-ZEgdkpyBfQ86ef/DpNE2WiwKMJCfLPS162ltMK45BbhXezpSbAzNAoOXvpnjNqKx
-q6zp35QR0feYJDGGJMQ9yTKhNPb5Sfh7ul9Tr54H1jC6Vv5ygw5xPCRua/W54LDk
-rfgDawdj+z4XHqWJALT+mRcSoYkn5QmxQ4cW0FRURTrDJSWyQ6vncDp0RPxcPIsc
-sLfPgyXZmeoMcOMCAH1VTXc6BDZHYO2bVp3lLywAqyv34jPR+Z+E6x5G1FkPBhe6
-PZ6ZmRttRAATYmxfEH8R3Z1qDMXmSCPJ2sdiExwatsKk7z+M4g4=
-=DEb+
+iQIzBAEBCgAdFiEEsXzkudRmZFj/+62ZwKCkQzM9wvYFAmsK1b0ACgkQwKCkQzM9
+wvYljQ//aZdtOfltCl4M1MJGbKtiiTR+SQBCWw48Ro/G0UVsmi21j2yy0zQUWn5p
+ilcSYh6s2dWrld25RwdltA5Y8gWokle5e15vbIEy9/MOON5wbaP8F3KuunZhypTN
+jMQKNFZKLSIasS+IkctyMYj9CZN/SJGw5sfvsii05+3II61aznvOqrjouSnsRew9
+gcf3IXTCS3qPJF/23sbNvIolXYynzqYZOHw3Ssd1Ov5/oO38ET1W2PlNROx7j5of
+DMwh4duuMSYHo/Odn9IBdoze11qNd0wNmLt2e//gf0OsXdyYfH0CeCM4kZ+N1UJF
+L+jGSGgIWBihA6CugdqODDXufr7HpTI6HPlxdaWlowNxgtV/4y+lTlaJtgARSM1K
+EvwfykwKkPeSd1M4amAsjjMzG9vFO+hhYEfu4LYv59SZ4tzW7nsBDdn69aZNIyg6
+N9x3Akj5iVJJXahHxOsj8Cq9ATLoLZffsitM7dOXmCD5cy8fyLFdGLppQnUIIPou
+1tfU6pJ5FA0fTniD9zBJi5SOq1wEovKBSAdAWDQtwDiV3rj8Op+0G6Nm1feLYOBq
+qXcKZTRx+YkM2pARJlgVkfRjPTYItE6KU2WIRyhBxfQtgPR+oSH8iX0yXoPQYEfl
+VdwSXQQOiXpK/eWCQCMQ0LQS/POTgvcCryJBk01mpu1TB707mME=
+=Enfc
 -----END PGP SIGNATURE-----
