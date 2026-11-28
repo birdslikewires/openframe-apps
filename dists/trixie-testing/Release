@@ -1,24 +1,24 @@
 Architectures: all i386
 Codename: trixie-testing
 Components: main
-Date: Sat, 28 Nov 2026 21:18:11 +0000
+Date: Sat, 28 Nov 2026 21:28:05 +0000
 Description: OpenFrame Apps packages before release, for test units
 Label: OpenFrame Apps testing
 Origin: OpenFrame Apps
 Suite: trixie-testing
 MD5Sum:
- b89df4a14b0dbd3532d80ffe772c932c             1549 Release
+ a6c927b326eb8c6e24275b3fe025917f             1549 Release
  d41d8cd98f00b204e9800998ecf8427e                0 main/binary-i386/Packages
- 7fb0df56d31a07e76c008529a50af68d               29 main/binary-i386/Packages.gz
+ 5907667194d8e02264f5e35f4f913cb1               29 main/binary-i386/Packages.gz
 SHA1:
- 303bf6216ce7b0ef5b5afe9eb698968bb7757d0e             1549 Release
+ 6de58bb5e117c2fda2a770b72e302e6a1ea71846             1549 Release
  da39a3ee5e6b4b0d3255bfef95601890afd80709                0 main/binary-i386/Packages
- ae339c00251dba77240148537a28b18a635534ba               29 main/binary-i386/Packages.gz
+ ff11150795e7329b7efae6733cd79ed894717961               29 main/binary-i386/Packages.gz
 SHA256:
- 3a20ed883ca5be40de60e5cf05f0949b11d3f7ab936597c0b26d47c240de54a5             1549 Release
+ 4a065b6bf10efaf42514a1a00cab2c70eb4bb91fdd490d02fadde71e3eab9a25             1549 Release
  e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855                0 main/binary-i386/Packages
- b24d2aa3ded19cd5f4dcf95a13fcb5e5342e38520a23a7b2899e6989ba122130               29 main/binary-i386/Packages.gz
+ f0d154f089e55b27a0a0f2b9b1619f23989d5a09cce81c6c765c0dd4afd4b4f6               29 main/binary-i386/Packages.gz
 SHA512:
- 70eda379835db077d606994ebf39d5fd5beed08c3cf47431d7acd84928a4044e1c2e4e88988ab7947880a31a11b3fcd935eeeba5dd9551eb634a1631103d1101             1549 Release
+ 2e5211237d8686a113e59e664e8eda8af1cd27fd42b93eb6f2edaefdd099676ce6c2dfee5da742efb513cac1357ccd692239a744c16863003b6f22830c94e315             1549 Release
  cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e                0 main/binary-i386/Packages
- 177775d4c499eb142478ac293b78e4cacb85f5181a31a5656d5866bd3c6239e053f4b378edf8e167ee3f25b6ad0a9a4ec6aa55e4742abbaa01de74b2b3341e6e               29 main/binary-i386/Packages.gz
+ 244680197655e4a3eef2a77197f27fa74ed12f1192c0978ff9150b9a6a1f040aace87a2129fabe554add15da750c845baa3539b9cf01b79d37e3276219856bf3               29 main/binary-i386/Packages.gz
