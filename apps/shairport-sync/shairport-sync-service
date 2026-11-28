@@ -35,6 +35,8 @@ write_config() {
 			done
 		done
 		[ -n "$control" ] && alsa_vol="mixer_control_name = \"$(esc "$control")\";${card:+ mixer_device = \"hw:$(esc "$card")\";}"
+		# The sender's slider over the control's top 45 dB, not its whole range, which is a codec's own (46.5 dB on an OpenFrame 1's, 95 on an OpenFrame 2's): the same slider is then the same level on either, and its lower half isn't near silence on an OpenFrame 2
+		[ -n "$control" ] && general_vol="volume_range_db = 45;"
 	fi
 	# The sound to ALSA's default; what's playing, with its artwork, to the OpenFrame's interface (metadata over UDP on this OpenFrame only), with a heartbeat while playing (progress_interval: phbt), so the interface knows a session's gone if shairport-sync is
 	cat > "$HOME/shairport-sync.conf.new" <<CONF
