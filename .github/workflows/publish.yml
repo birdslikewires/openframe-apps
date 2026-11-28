@@ -136,6 +136,9 @@ jobs:
               debs+=("out/$deb")
             done < out/built.txt
             bash ci/apt-suite.sh add trixie-testing "${debs[@]}"
+            # What's new, for of-update and the testing issue: each app's owners' notes for every version (commits' News: trailers), beside the pool
+            mkdir -p apt-repo/news
+            while read -r id deb; do bash ci/app-version.sh "$id" --news > "apt-repo/news/ofapp-$id.news"; done < out/built.txt
             bash ci/sources.sh add out
           else
             bash ci/apt-suite.sh index trixie-testing

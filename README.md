@@ -7,7 +7,8 @@ Every OpenFrame running [openframe-linux](https://github.com/birdslikewires/open
 ## How it works
 
 - **Recipes, not packages.** Each app is a folder in `apps/`: its manifest, what the Shop says about it, and how to build it. CI builds it into an `ofapp-<id>` package, checks it, signs the repository and publishes it. Nobody uploads a package.
-- **Two suites,** as OpenBeak's other repositories have: what's published goes to `trixie-testing` first, which test units take (OF-BOOT/settings/test.txt), and reaches `trixie`, every OpenFrame, when it's promoted by "ok" on the repository's testing issue.
+- **Two suites,** as OpenBeak's other repositories have: what's published goes to `trixie-testing` first, which test units take (OF-BOOT/settings/test.txt), and reaches `trixie`, every OpenFrame, when it's promoted by "ok" on the repository's testing issue, which lists each app's `News:` notes since the released version for whoever's testing.
+- **What's new:** a recipe commit an owner would notice carries a `News:` trailer, a plain sentence (`News: HamClock starts faster.`), as OpenBeak's other repositories do. `ci/app-version.sh <id> --news` turns them into notes by version, published beside the pool as `news/ofapp-<id>.news`, which the interface's Updates tab shows before an app updates.
 - **Signed with a key of its own** (OpenFrame Apps, `B17C E4B9 D466 6458 FFFB AD99 C0A0 A443 333D C2F6`; `ci/openframe-apps.gpg`), which signs nothing else.
 - **Apps can't touch the system.** A package may install files only (no maintainer scripts), only in its own places, and it runs in a sandbox with only what its manifest asks for.
 
