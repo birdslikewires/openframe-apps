@@ -79,6 +79,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0    # each app's notes by version count this month's commits (ci/app-version.sh --news), as the build's versions do
 
       - name: Install tools
         run: sudo apt-get install -y apt-utils dpkg-dev
@@ -136,13 +138,13 @@ jobs:
               debs+=("out/$deb")
             done < out/built.txt
             bash ci/apt-suite.sh add trixie-testing "${debs[@]}"
-            # What's new, for of-update and the testing issue: each app's owners' notes for every version (commits' News: trailers), beside the pool
-            mkdir -p apt-repo/news
-            while read -r id deb; do bash ci/app-version.sh "$id" --news > "apt-repo/news/ofapp-$id.news"; done < out/built.txt
             bash ci/sources.sh add out
           else
             bash ci/apt-suite.sh index trixie-testing
           fi
+          # What's new, for of-update and the testing issue: each app's owners' notes for every version (commits' News: trailers), beside the pool. Every app's, every time, so a fix to how they're made reaches them without a build.
+          mkdir -p apt-repo/news
+          for d in apps/*/; do id=$(basename "$d"); bash ci/app-version.sh "$id" --news > "apt-repo/news/ofapp-$id.news"; done
           bash ci/apt-suite.sh index trixie
           gpg --export "${GPG_KEY_ID}" > apt-repo/key.gpg
           echo apps.openbeak.net > apt-repo/CNAME
