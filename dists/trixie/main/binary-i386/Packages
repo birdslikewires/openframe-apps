@@ -57,16 +57,16 @@ X-Sprite-Licence: GPL-2.0
 X-Sprite-Name: Lyrion Music Server
 
 Package: ofapp-shairport-sync
-Version: 5.6.3-26.11.6
+Version: 5.6.3-26.11.8
 Architecture: i386
 Maintainer: OpenFrame Project <noreply@openbeak.net>
-Installed-Size: 1904
+Installed-Size: 1905
 Depends: libasound2t64 (>= 1.0.27), libavahi-client3 (>= 0.6.16), libavahi-common3 (>= 0.6.16), libc6 (>= 2.38), libconfig11 (>= 1.7.3), libgcc-s1 (>= 7), libgcrypt20 (>= 1.11.0), libplist-2.0-4 (>= 2.3.0), libpopt0 (>= 1.14), libsodium23 (>= 1.0.8), libsoxr0 (>= 0.1.0), libssl3t64 (>= 3.0.0), libuuid1 (>= 2.31.1), avahi-daemon, alsa-utils
-Filename: pool/trixie/ofapp-shairport-sync_5.6.3-26.11.6_i386.deb
-Size: 655952
-MD5sum: 377d85ea8cc5afda4f64854a0571e35c
-SHA1: ffd64c7bcdae5c084b40511bae4f090bd68059ed
-SHA256: f62fee3f7a2ca2333feab52dcf458c95e6ff9db03cf17c912861f3cefc023e18
+Filename: pool/trixie/ofapp-shairport-sync_5.6.3-26.11.8_i386.deb
+Size: 655484
+MD5sum: 55057bff18f7d108bba0ae685ff777f7
+SHA1: 1a306f6b47948d32be509d825dfbd2aa69b54743
+SHA256: 8055623a72c4262e1c6e30d28244aefeca16028642d5b4316546c7aa8736e011
 Section: misc
 Priority: optional
 Homepage: https://github.com/mikebrady/shairport-sync
