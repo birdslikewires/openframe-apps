@@ -31,7 +31,8 @@ write_config() {
 		control=""
 		for c in Master PCM Speaker Headphone "${names[@]}"; do
 			for n in "${names[@]}"; do
-				[ "$n" = "$c" ] && HOME=/nonexistent amixer ${card:+-c "$card"} sget "$n" 2>/dev/null | grep -qE '^  Capabilities:.* p?volume( |$)' && { control=$n; break 2; }
+				# a playback volume, as of-audio takes (mixer_of); or of-audio's own software one, OpenFrame, which ALSA calls just a volume (no Playback in its name), and no other plain volume (a Mic Boost, say)
+				[ "$n" = "$c" ] && HOME=/nonexistent amixer ${card:+-c "$card"} sget "$n" 2>/dev/null | grep -qE "^  Capabilities:.* $([ "$n" = OpenFrame ] && echo 'p?' || echo p)volume( |\$)" && { control=$n; break 2; }
 			done
 		done
 		[ -n "$control" ] && alsa_vol="mixer_control_name = \"$(esc "$control")\";${card:+ mixer_device = \"hw:$(esc "$card")\";}"
