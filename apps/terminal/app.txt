@@ -1,0 +1,7 @@
+# Terminal, as the interface shows and runs it: foot, a Wayland terminal, full screen, with a shell in the app's own folder, as its own user, which can't change the system. It needs the network for SSH and the like, and a keyboard plugged in, in the layout chosen in Settings, under Display.
+name=Terminal
+exec=/usr/lib/ofapp-terminal/terminal
+icon=terminal
+color=2f3b46
+handle=faint
+allow=network

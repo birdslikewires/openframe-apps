@@ -1,0 +1,16 @@
+# The Terminal's shell, in the app's own folder: its user can't change the OpenFrame, and this file is its own to change. Copied here the first time it opens.
+PS1='\h:\w\$ '
+alias ls='ls --color=auto'
+alias ll='ls -l'
+if [ ! -e ~/.hushlogin ]; then
+	cat <<'NOTE'
+This terminal runs in a space of its own, and can't change anything on the OpenFrame.
+
+  ssh user@computer      reach another computer
+  ssh of@localhost       look after this OpenFrame (turn SSH on in Settings first)
+  exit                   close the Terminal
+
+Copy and paste with Ctrl+Shift+C and Ctrl+Shift+V, and scroll back with a finger.
+NOTE
+	touch ~/.hushlogin
+fi

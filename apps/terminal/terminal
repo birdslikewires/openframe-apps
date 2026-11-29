@@ -1,0 +1,9 @@
+#!/bin/sh
+# Terminal for the OpenFrame: foot, full screen, with the package's settings (or the owner's, in ~/.config/foot/foot.ini), and bash in the app's own folder ($HOME), which gets a .bashrc the first time.
+D=/usr/lib/ofapp-terminal
+export LANG=C.UTF-8 SHELL=/bin/bash
+[ -e "$HOME/.bashrc" ] || cp "$D/bashrc" "$HOME/.bashrc"
+config="$D/foot.ini"
+[ -f "$HOME/.config/foot/foot.ini" ] && config="$HOME/.config/foot/foot.ini"
+cd "$HOME" || exit 1
+exec foot --config="$config"
