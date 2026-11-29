@@ -4,40 +4,40 @@ Hash: SHA512
 Architectures: all i386
 Codename: trixie
 Components: main
-Date: Sun, 29 Nov 2026 02:50:10 +0000
+Date: Sun, 29 Nov 2026 03:24:37 +0000
 Description: OpenFrame Apps packages
 Label: OpenFrame Apps
 Origin: OpenFrame Apps
 Suite: trixie
 MD5Sum:
- 7ce7bc06e006d6fd33fe5507b424f070             1494 Release
+ a4d8da2a7b06ccdf0840852d3f0503b9             1494 Release
  02b628de82e396ae688badf43a830940             7187 main/binary-i386/Packages
- ad6d07d1010e3e95d9ac05848a1d78ad             2937 main/binary-i386/Packages.gz
+ ce8f31dd3e718556e89d74d32cc354bd             2937 main/binary-i386/Packages.gz
 SHA1:
- 25427f078477be3bfc2916550ea8dcbf552e60e4             1494 Release
+ 04c1f173d2388ffe0c0c41f88f80c8287c827cf4             1494 Release
  3787220bf26407711824820c414ed0599f7f6f8f             7187 main/binary-i386/Packages
- 6bb2bd4fbd84d552bd296574cf400b5dde6a038a             2937 main/binary-i386/Packages.gz
+ d2d3262907b752d27b63a511fc0b17ab8d06be80             2937 main/binary-i386/Packages.gz
 SHA256:
- 7e91c04a050fae5e774cdb5cd75e051b6f5cd857ca85fbc46847d7da57a94e19             1494 Release
+ 8b804252e58d94b7ddf5ab23fc7144626627db7665c946cf5837ce550d0ccd79             1494 Release
  2422fd581639b4c2db07b9af6ee2231e86005676a11f90914c67a4c243097a00             7187 main/binary-i386/Packages
- 4f91d4f83c5fd436db934b6350a62d916cf787d785e046e3438885e3d489f0a5             2937 main/binary-i386/Packages.gz
+ e35d45ef1e914f74d9a69e91e47ce40e99d74109f8a814f0f71b59baeccb3d6e             2937 main/binary-i386/Packages.gz
 SHA512:
- 84079d786a78b414b9c76d40c3e9744eecaeb008752e65e5289e49746f2363b45a3a4359968156e922cc793982b158a0102cbc7e7620ba74fbdd8ed418d94f29             1494 Release
+ f025d48b085cced86f348836e96209b5bf80d7335c2b13ce3f5c78bec742cf6f4f9d10d664395c33e0f760a53b81a6a41766e5a62fe9e5f4ed53e87ad1f4483f             1494 Release
  9f5fcc08dfc4dad78c0c14e80a6537eb8d1678592c43b354d27224bc9d2d6e855444ec6c4f246bcdfa9be1fb928d85a1e240b0233fbd064bf12bb974638f8f09             7187 main/binary-i386/Packages
- af5f5ad49a936e32f49f6836aa78d4ddcb30745599f5d96506df9c70391b795a261df95175f51ec9f40f1dd1e2460068addda35097080794387001dcb8adb2d7             2937 main/binary-i386/Packages.gz
+ bb91214b877d193662694d5c4618a290ee3f94d764a6197108f2987d6b1a8c7d9b0cd3b5d9e94305eb981c897faa7ae2ff005f4c357c2bcbde12e548d7b83b4a             2937 main/binary-i386/Packages.gz
 -----BEGIN PGP SIGNATURE-----
 
-iQIzBAEBCgAdFiEEsXzkudRmZFj/+62ZwKCkQzM9wvYFAmsLkuIACgkQwKCkQzM9
-wvbuyg//fGjj4wyyasVX7Jt62IiYspOGh+8Zm+cGhDDKIf62EtjFxKp0VZFAK2pk
-4KRD9iCmGF6jQ9urH7zgiTEG9O/CpySGY+QsG/sclXIKWxBt29aDSirXRh3cPw/0
-Tiv5/aNOsMGSbA1qWORZcZlsh7hlILuN1aaKs/sbz/deC0dA7yFfWmwnQWp8vTe7
-s/5PkdLZa1L4VqORlLlANiD54zwArco7ozC1/GUyxLsagbeSQ8HXFzQmUw4hYSIp
-x4Y/TfVmtiCUIUw14kO4qYn78HKiksgrDbKnxiyeNKJY6UG+b4ro0X5uTpACt2n1
-GJIUInmUYq0uJFo1zZcERBi4d/fNVswLEdbczc/9s/jNs7wpNryoxcJjTqgi8BBC
-kBblnKH0p1uGtNwcWooHUL1yMVB0G1XFHfmv0XsNhYs0JLp9Lxbw8SZpe8G95f+6
-RYlAflcl4ZW4v1ppa5yYhb0fpk66xN1lFPmLQUFWPBVRIfCCvfeMFTpbkpvEBFkl
-GwAM2hqEE2wUcluHsOICvNRUPM00G+/v8CbVZJD1vGhc/GbPM4ASpLriJKJvEMMR
-0UVu3rb/CshWB8Vk3yHTyI5gmfRgSSMTOlAJECL3ym/sP4+7SqmqZiERgi5NP2Hl
-m1prBdpRpFF2/yG0FjLuO6tgCGuLnWApRkKFzSc6TGzlZcp5U+U=
-=FPfB
+iQIzBAEBCgAdFiEEsXzkudRmZFj/+62ZwKCkQzM9wvYFAmsLmvUACgkQwKCkQzM9
+wvb4hRAAlXy+NvAdxunIg+ACOkN0xI85Jb8zDXah6MlIHmY0FJgiRMpIbHJUi4Xg
+ZBfp/qpLH9sZFuMpqPXYIh2Vqd0MxP/oIbVt5Y7+eVjMINLT/lkuyRb9j2wVaWxr
+oO583mWANWSaEVPGaCcSmz6wrn6JpPjTSWI6Gw52AH8YEyW//cP+g0OBt8nvu/QH
+BYha0YKG69iISEu4z31kAXAbccSuCRWkQdC5bc6r0PYplxMKHK4DcR8whww9IQu7
+dcu0Bqt8ht+koIfFV+Ah3T9aUunhkDwdrbPcHonIcysF/Sgqr33rQmtdvBlM3k/q
+PSrHf7wJBeCpfZyXyjZHdrHX4Mr1MLb6BCOeYPPX8RRVG89DA6FD4avJj+B39p1H
+Q/wGt4QQGbEhyGZaltm95xAh1MydwMsGf61xIjjdbSIllvRGzdJjQVwIM3x4lS7q
+9jdKTtECoUnajBRHsw9bKUSh+S+PLYNQmqYMJjjEHVgcQefL0J5uHVnhvRiE9/hL
+dXmFX1OgVO8Q0HmQrouSUXdII7jerbLTH8EcWTmLMXENyhNNmwAnSzAEAtf/rTvV
+WL/5QSrIs+IrpI/ZHuzwdol9nqisbxRSkomncT6BexwgCZK/iSWJl1055YUs0bk7
+Kmq7gZeWJaxkzmY6S591W4sRKX0zqBp05ljks3zn0uRc6COLyIU=
+=asD1
 -----END PGP SIGNATURE-----

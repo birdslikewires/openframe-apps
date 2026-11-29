@@ -30,16 +30,16 @@ X-Sprite-Licence: BSD-3-Clause, GPL-3.0-or-later
 X-Sprite-Name: SqueezePlay
 
 Package: ofapp-trmnl
-Version: 1.0-26.11.3
+Version: 26.11.5
 Architecture: i386
 Maintainer: OpenFrame Project <noreply@openbeak.net>
 Installed-Size: 104
 Depends: libc6 (>= 2.34), libcurl4t64 (>= 7.16.2), libjansson4 (>= 2.14), libpng16-16t64 (>= 1.6.46), libwebp7 (>= 1.5.0), ca-certificates
-Filename: pool/trixie-testing/ofapp-trmnl_1.0-26.11.3_i386.deb
-Size: 68244
-MD5sum: bcb0e89bf80bfade0bfc630c711285c0
-SHA1: c364c1209c7d8f8bf3a545af510914a4e4c81dbd
-SHA256: ff5dd5fd357fb34af9d71e893f3c4ffb2b40ecba0746afe1414c8ecd2cfa29fc
+Filename: pool/trixie-testing/ofapp-trmnl_26.11.5_i386.deb
+Size: 68224
+MD5sum: 60e29af6ab57c882679379fa7fb10e9e
+SHA1: 8ec25ff3a9d078c86223f1d19b2d975ffa9f9011
+SHA256: 4d8c72db1f157919df12030f45c400e4a3d3815ff5333aabd3d28b6dc44f6a23
 Section: misc
 Priority: optional
 Homepage: https://github.com/birdslikewires/openframe-apps/tree/main/apps/trmnl
@@ -51,9 +51,9 @@ Description: Your TRMNL dashboard, full screen.
  It can be the screensaver too, chosen in Settings under Display. To make the OpenFrame a dedicated TRMNL display instead, touch and hold its tile and choose Open at startup. TRMNL's own help is at help.trmnl.com.
 X-Sprite-Allow: network
 X-Sprite-Author: Andrew Davison
-X-Sprite-Color: f06b23
+X-Sprite-Color: f8654b
 X-Sprite-Community: https://github.com/birdslikewires/openframe-apps/issues
-X-Sprite-Icon: layout-dashboard
+X-Sprite-Icon: trmnl
 X-Sprite-Kind: app
 X-Sprite-Licence: GPL-3.0-or-later
 X-Sprite-Name: TRMNL
