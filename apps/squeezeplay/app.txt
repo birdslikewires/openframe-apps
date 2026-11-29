@@ -2,6 +2,6 @@
 name=SqueezePlay
 exec=/usr/lib/ofapp-squeezeplay/squeezeplay
 icon=list-music
-color=2f6db5
+color=2a8c82
 display=x11
 allow=network sound
