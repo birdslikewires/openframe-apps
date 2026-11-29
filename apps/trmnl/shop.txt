@@ -1,5 +1,4 @@
 summary=Your TRMNL dashboard, full screen.
-version=1.0
 author=Andrew Davison
 licence=GPL-3.0-or-later
 source=https://github.com/birdslikewires/openframe-apps/tree/main/apps/trmnl
