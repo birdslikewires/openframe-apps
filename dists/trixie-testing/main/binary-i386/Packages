@@ -29,3 +29,32 @@ X-Sprite-Kind: app
 X-Sprite-Licence: BSD-3-Clause, GPL-3.0-or-later
 X-Sprite-Name: SqueezePlay
 
+Package: ofapp-trmnl
+Version: 1.0-26.11.3
+Architecture: i386
+Maintainer: OpenFrame Project <noreply@openbeak.net>
+Installed-Size: 104
+Depends: libc6 (>= 2.34), libcurl4t64 (>= 7.16.2), libjansson4 (>= 2.14), libpng16-16t64 (>= 1.6.46), libwebp7 (>= 1.5.0), ca-certificates
+Filename: pool/trixie-testing/ofapp-trmnl_1.0-26.11.3_i386.deb
+Size: 68244
+MD5sum: bcb0e89bf80bfade0bfc630c711285c0
+SHA1: c364c1209c7d8f8bf3a545af510914a4e4c81dbd
+SHA256: ff5dd5fd357fb34af9d71e893f3c4ffb2b40ecba0746afe1414c8ecd2cfa29fc
+Section: misc
+Priority: optional
+Homepage: https://github.com/birdslikewires/openframe-apps/tree/main/apps/trmnl
+Description: Your TRMNL dashboard, full screen.
+ TRMNL puts your calendar, the weather, news and hundreds of other plugins on one calm screen that changes by itself through the day. This shows your TRMNL dashboard on the OpenFrame, full screen, with the next screen a tap away.
+ .
+ It needs a TRMNL account and a BYOD licence for the OpenFrame, from trmnl.com. The first time it opens, it shows the OpenFrame's MAC address. Add a device at trmnl.com, choose OpenPeak OpenFrame as its model, and enter that address under Developer Perks, and your dashboard appears by itself within a minute.
+ .
+ It can be the screensaver too, chosen in Settings under Display. To make the OpenFrame a dedicated TRMNL display instead, touch and hold its tile and choose Open at startup. TRMNL's own help is at help.trmnl.com.
+X-Sprite-Allow: network
+X-Sprite-Author: Andrew Davison
+X-Sprite-Color: f06b23
+X-Sprite-Community: https://github.com/birdslikewires/openframe-apps/issues
+X-Sprite-Icon: layout-dashboard
+X-Sprite-Kind: app
+X-Sprite-Licence: GPL-3.0-or-later
+X-Sprite-Name: TRMNL
+
