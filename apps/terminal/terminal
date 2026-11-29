@@ -1,9 +1,14 @@
 #!/bin/sh
-# Terminal for the OpenFrame: foot, full screen, with the package's settings (or the owner's, in ~/.config/foot/foot.ini), and bash in the app's own folder ($HOME), which gets a .bashrc the first time.
+# Terminal for the OpenFrame: foot (ours, built by build.sh), full screen, with the package's settings (or the owner's, in ~/.config/foot/foot.ini), and bash in the app's own folder ($HOME), which gets a .bashrc the first time.
 D=/usr/lib/ofapp-terminal
-export LANG=C.UTF-8 SHELL=/bin/bash
+# (foot's fontconfig is built into it, and reads only the package's fonts)
+export LANG=C.UTF-8 SHELL=/bin/bash FONTCONFIG_FILE=/usr/share/ofapp-terminal/fonts.conf
 [ -e "$HOME/.bashrc" ] || cp "$D/bashrc" "$HOME/.bashrc"
+# The app's user exists only while it runs (systemd's DynamicUser), with no entry anywhere a program looks one up, so ssh wouldn't run ("No user exists for uid"). nss_wrapper answers for it from two lines of our own, with the app's folder as its home, so ssh, scp and ssh-keygen keep keys and known hosts there.
+printf 'terminal:x:%s:%s:Terminal:%s:/bin/bash\n' "$(id -u)" "$(id -g)" "$HOME" > "$HOME/.nss-passwd"
+printf 'terminal:x:%s:\n' "$(id -g)" > "$HOME/.nss-group"
+export LD_PRELOAD=libnss_wrapper.so NSS_WRAPPER_PASSWD="$HOME/.nss-passwd" NSS_WRAPPER_GROUP="$HOME/.nss-group"
 config="$D/foot.ini"
 [ -f "$HOME/.config/foot/foot.ini" ] && config="$HOME/.config/foot/foot.ini"
 cd "$HOME" || exit 1
-exec foot --config="$config"
+exec "$D/foot" --config="$config"

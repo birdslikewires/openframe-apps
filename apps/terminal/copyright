@@ -5,7 +5,7 @@ Source: https://github.com/birdslikewires/openframe-apps/tree/main/apps/terminal
 Files: *
 Copyright: 2026 Andrew Davison
 License: GPL-3.0-or-later
-Comment: The launcher, foot's settings and the shell's start-up. The terminal itself is foot (https://codeberg.org/dnkl/foot, MIT, Daniel Eklöf and the foot contributors), from Debian's own package, which this one depends on.
+Comment: The launcher, foot's settings and the shell's start-up. The terminal itself is foot (https://codeberg.org/dnkl/foot), built into this package with fcft and fontconfig, and DejaVu Sans Mono: their own licences follow.
 
 License: GPL-3.0-or-later
  This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.

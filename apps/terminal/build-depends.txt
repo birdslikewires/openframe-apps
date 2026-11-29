@@ -1,0 +1,4 @@
+# foot's build, with fcft and tllist as its own subprojects, and fontconfig's static library built in (libfontconfig-dev, and expat for it)
+meson ninja-build pkg-config gcc libc6-dev wayland-protocols libwayland-dev libxkbcommon-dev libpixman-1-dev libfreetype-dev libfontconfig-dev libexpat1-dev
+# the two fonts the package carries
+fonts-dejavu-mono

@@ -1,2 +1,2 @@
-# foot, the terminal, and the monospaced font its settings use
-foot fonts-dejavu-mono
+# nss_wrapper, so the app's own user can be looked up (see the launcher), and the SSH client, explicitly
+libnss-wrapper openssh-client
