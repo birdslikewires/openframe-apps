@@ -29,6 +29,35 @@ X-Sprite-Kind: app
 X-Sprite-Licence: BSD-3-Clause, GPL-3.0-or-later
 X-Sprite-Name: SqueezePlay
 
+Package: ofapp-terminal
+Version: 26.11.3
+Architecture: all
+Maintainer: OpenFrame Project <noreply@openbeak.net>
+Installed-Size: 3
+Depends: foot, fonts-dejavu-mono
+Filename: pool/trixie-testing/ofapp-terminal_26.11.3_all.deb
+Size: 3140
+MD5sum: 06c6cf35fa7b8a37b865af0186f492e2
+SHA1: 9cd4a39d47a740db84725b64cdf388ea0f0c6250
+SHA256: 3b33e28f9e576a528a796c550771112ffe9b5c5a1aa0fdd2ee002da2649c1787
+Section: misc
+Priority: optional
+Homepage: https://codeberg.org/dnkl/foot
+Description: A terminal, for SSH and the command line, with a keyboard.
+ A full-screen terminal for the OpenFrame, using foot, so a keyboard plugged in makes it a small terminal for reaching your other computers by SSH, or for the command line.
+ .
+ It needs a keyboard, plugged in or on a wireless USB receiver. Choose its layout in Settings, under Display. Scroll back with a finger, and copy and paste with Ctrl+Shift+C and Ctrl+Shift+V.
+ .
+ The Terminal runs in a space of its own and can't change anything on the OpenFrame. To look after the OpenFrame itself, turn SSH on in Settings and connect to it from here with ssh of@localhost. SSH keys and known hosts are kept between visits. Type exit to close it.
+X-Sprite-Allow: network
+X-Sprite-Author: Daniel Eklöf and the foot contributors
+X-Sprite-Color: 2f3b46
+X-Sprite-Community: https://codeberg.org/dnkl/foot/issues
+X-Sprite-Icon: terminal
+X-Sprite-Kind: app
+X-Sprite-Licence: MIT, GPL-3.0-or-later
+X-Sprite-Name: Terminal
+
 Package: ofapp-trmnl
 Version: 26.11.5
 Architecture: i386
