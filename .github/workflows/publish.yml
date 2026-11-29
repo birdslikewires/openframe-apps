@@ -143,8 +143,11 @@ jobs:
             bash ci/apt-suite.sh index trixie-testing
           fi
           # What's new, for of-update and the testing issue: each app's owners' notes for every version (commits' News: trailers), beside the pool. Every app's, every time, so a fix to how they're made reaches them without a build.
+          # (only from main as it is now: a run of an older commit, re-run, would write older notes over newer ones)
           mkdir -p apt-repo/news
-          for d in apps/*/; do id=$(basename "$d"); bash ci/app-version.sh "$id" --news > "apt-repo/news/ofapp-$id.news"; done
+          if [ "$(git rev-parse origin/main)" = "${GITHUB_SHA}" ]; then
+            for d in apps/*/; do id=$(basename "$d"); bash ci/app-version.sh "$id" --news > "apt-repo/news/ofapp-$id.news"; done
+          fi
           bash ci/apt-suite.sh index trixie
           gpg --export "${GPG_KEY_ID}" > apt-repo/key.gpg
           echo apps.openbeak.net > apt-repo/CNAME
