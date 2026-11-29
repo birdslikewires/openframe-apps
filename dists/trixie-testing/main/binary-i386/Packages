@@ -1,25 +1,25 @@
 Package: ofapp-squeezeplay
-Version: 26.11.4
+Version: 26.11.5
 Architecture: i386
 Maintainer: OpenFrame Project <noreply@openbeak.net>
 Installed-Size: 20729
 Depends: libasound2t64 (>= 1.0.16), libc6 (>= 2.38), libexpat1 (>= 2.0.1), libfaad2 (>= 2.7), libflac14 (>= 1.5.0), libfreetype6 (>= 2.2.1), libjpeg62-turbo (>= 1.3.1), libluajit-5.1-2 (>= 2.0.4) | libluajit-5.1-2 (>= 2.1.0+openresty), libmad0 (>= 0.15.1b-3), libmpg123-0t64 (>= 1.26.0), libopusfile0 (>= 0.5), libpng16-16t64 (>= 1.6.46), libsoxr0 (>= 0.1.0), libssl3t64 (>= 3.0.0), libtiff6 (>= 4.0.3), libvorbisfile3 (>= 1.1.2), libwebp7 (>= 1.5.0), zlib1g (>= 1:1.1.4)
-Filename: pool/trixie-testing/ofapp-squeezeplay_26.11.4_i386.deb
-Size: 14114444
-MD5sum: 4973c9d3a9b525fa786d3f5ca951fa79
-SHA1: 0d1db52e48dd38e6a9473b3fd5a54e893c348058
-SHA256: f10aa044883aff8d3d92f5f1b95350dc0291a0b9192bb7f441a894ef626885e3
+Filename: pool/trixie-testing/ofapp-squeezeplay_26.11.5_i386.deb
+Size: 14115656
+MD5sum: 397330b045857912912ec8e1e7ea7070
+SHA1: cec9d65a1949794592a719b791c8bc2919df7dff
+SHA256: 0e385f75a781ee74a5c1e1789bc81f0e095124a4fe4f8a73674431fb51984dbf
 Section: misc
 Priority: optional
 Homepage: https://github.com/ralph-irving/jivelite
-Description: Music from Lyrion Music Server, and a touch screen to control it.
- SqueezePlay makes your OpenFrame a Squeezebox again. It plays music from your own library and internet radio, and its touch screen chooses what plays, here or on any other player in the house.
+Description: Play your media from Lyrion Music Server.
+ SqueezePlay makes your OpenFrame a Squeezebox again. It plays audio served by Lyrion Music Server and its touch controls let you control it locally, or on any other player in the house.
  .
- It needs Lyrion Music Server, which used to be Logitech Media Server, running on a computer or NAS on your network. SqueezePlay finds it by itself. Lyrion is free, from lyrion.org.
+ It needs Lyrion running on a computer of some type on your network, but you can run both right here from your OpenFrame. Look for Lyrion Music Server in the Services section of the Shop.
  .
- This is JiveLite, the interface Squeezebox Touch and Radio owners will recognise, with the skin made for the Joggler's 800x480 screen, and squeezelite as the player. The music keeps playing when you go back to the home screen, and stops when you close SqueezePlay.
+ This version of SqueezePlay uses JiveLite, the interface Squeezebox Touch and Radio owners will recognise, with the skin made for 800x480 screens, and squeezelite as the underlying player.
  .
- The OpenFrame's own volume sets the most SqueezePlay can play at, and SqueezePlay's volume works within it. If you use a USB DAC in direct mode and want the music exactly as it is, set the player's volume to stay at 100% in Lyrion's player settings, under Audio.
+ The OpenFrame's own mixer sets the maximum volume SqueezePlay can output. If you use a USB DAC in direct mode and want the music exactly as it is, set the player's volume to stay at 100% in Lyrion's player settings, under Audio.
 X-Sprite-Allow: network sound
 X-Sprite-Author: Logitech, Adrian Smith, Ralph Irving and contributors
 X-Sprite-Color: 2a8c82
