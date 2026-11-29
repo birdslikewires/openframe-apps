@@ -120,7 +120,7 @@ if [ "$manifest" = yes ]; then
 	keys=$(grep -v '^#' <<< "$m" | grep '=' | sed 's/=.*//' | sort -u)
 	for k in $keys; do
 		case "$k" in
-			name|exec|icon|color|display|handle|bar|kind|allow|web|memory) ;;
+			name|exec|icon|color|display|handle|bar|kind|allow|web|memory|screensaver) ;;
 			builtin) bad "manifest: builtin= is the interface's own" ;;
 			*) bad "manifest: $k= isn't something the interface reads" ;;
 		esac
@@ -144,6 +144,8 @@ if [ "$manifest" = yes ]; then
 	v=$(val bar); case "$v" in ""|yes|no) ;; *) bad "manifest: bar=$v (yes or no)" ;; esac
 	kind=$(val kind); case "$kind" in ""|app|screensaver|service) ;; *) bad "manifest: kind=$kind (app, screensaver or service)" ;; esac
 	[ "${kind:-app}" = "$(dpkg-deb -f "$DEB" X-Sprite-Kind)" ] || bad "X-Sprite-Kind isn't the manifest's kind="
+	# an app that can be the screensaver too
+	v=$(val screensaver); [ -z "$v" ] || { [ "${kind:-app}" = app ] && { [ "$v" = yes ] || [ "$v" = no ]; }; } || bad "manifest: screensaver=$v (yes or no, for an app)"
 	# a service's own: the port of its web page, and the memory it needs (MB; the interface's sandbox allows 64 to 320)
 	v=$(val web); [ -z "$v" ] || { [ "$kind" = service ] && [[ "$v" =~ ^[0-9]{1,5}$ ]] && [ "$v" -ge 1 ] && [ "$v" -le 65535 ]; } || bad "manifest: web=$v (a port, for a service)"
 	v=$(val memory); [ -z "$v" ] || { [ "$kind" = service ] && [[ "$v" =~ ^[0-9]{2,3}$ ]] && [ "$v" -ge 64 ] && [ "$v" -le 320 ]; } || bad "manifest: memory=$v (64 to 320, for a service)"
