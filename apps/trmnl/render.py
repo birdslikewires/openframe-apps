@@ -64,6 +64,7 @@ strip.save(f"{out}/mac-chars.png")
 
 screen("TRMNL", ["This OpenFrame is known to TRMNL, but not yet added to an account. Add it at trmnl.com, and its dashboard shows here."])[0].save(f"{out}/unclaimed.png")
 screen("TRMNL", ["This OpenFrame has no network card TRMNL can know it by."])[0].save(f"{out}/no-mac.png")
+screen("TRMNL", ["TRMNL couldn't be reached. Is the OpenFrame online? It tries again in a moment, and your dashboard shows here as soon as it can."])[0].save(f"{out}/offline.png")
 
 with open(header, "w") as h:
     h.write("/* Made by render.py as the package is built: where the set-up screen's parts go */\n")

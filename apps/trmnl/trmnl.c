@@ -66,7 +66,22 @@ static void errf_(const char *fmt, ...) { va_list ap; va_start(ap, fmt); vlog(tr
 
 /* ---- images: 800x480, 32-bit ARGB, as SDL surfaces ---- */
 
-static SDL_Surface *blank(void) { return SDL_CreateRGBSurfaceWithFormat(0, W, H, 32, SDL_PIXELFORMAT_ARGB8888); }
+#define MAX_SIDE 4096 // pixels: a screen declaring more isn't decoded (a 16383-pixel WebP would ask for 1 GB)
+
+// A surface for a screen, drawn opaque (TRMNL's WebP may carry alpha, which would otherwise blend over the last screen)
+static SDL_Surface *surface(int w, int h) {
+	SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
+	if (s) SDL_SetSurfaceBlendMode(s, SDL_BLENDMODE_NONE);
+	return s;
+}
+static SDL_Surface *blank(void) { return surface(W, H); }
+
+// A copy of a screen sharing nothing with it (SDL_DuplicateSurface links the two through their blit maps, and they're used on two threads)
+static SDL_Surface *copy(SDL_Surface *s) {
+	SDL_Surface *d = s ? blank() : NULL;
+	if (d) memcpy(d->pixels, s->pixels, (size_t)s->pitch * H);
+	return d;
+}
 
 // A decoded image at the screen's size (scaled if TRMNL's isn't), or NULL
 static SDL_Surface *fit(SDL_Surface *s) {
@@ -80,8 +95,8 @@ static SDL_Surface *fit(SDL_Surface *s) {
 
 static SDL_Surface *decode_webp(const unsigned char *b, size_t n) {
 	int w, h;
-	if (!WebPGetInfo(b, n, &w, &h)) return NULL;
-	SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
+	if (!WebPGetInfo(b, n, &w, &h) || w > MAX_SIDE || h > MAX_SIDE) return NULL;
+	SDL_Surface *s = surface(w, h);
 	if (!s) return NULL;
 	// (ARGB8888 is BGRA in memory, little-endian)
 	if (!WebPDecodeBGRAInto(b, n, s->pixels, (size_t)s->pitch * h, s->pitch)) { SDL_FreeSurface(s); return NULL; }
@@ -90,7 +105,8 @@ static SDL_Surface *decode_webp(const unsigned char *b, size_t n) {
 
 static SDL_Surface *decode_png(png_imagep img) {
 	img->format = PNG_FORMAT_BGRA;
-	SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, img->width, img->height, 32, SDL_PIXELFORMAT_ARGB8888);
+	if (img->width > MAX_SIDE || img->height > MAX_SIDE) { png_image_free(img); return NULL; }
+	SDL_Surface *s = surface(img->width, img->height);
 	if (!s) { png_image_free(img); return NULL; }
 	if (!png_image_finish_read(img, NULL, s->pixels, s->pitch, NULL)) { SDL_FreeSurface(s); return NULL; }
 	return s;
@@ -136,7 +152,7 @@ static SDL_Surface *setup_screen(const char *mac, const char *note) {
 
 static Uint32 ev_screen;
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t tap_cond = PTHREAD_COND_INITIALIZER;
+static pthread_cond_t tap_cond; // (on the monotonic clock: main sets it up)
 enum { WOKE_TIME, WOKE_TAP, WOKE_BUTTON };
 static int woke; // (what wait_for brings it back for, other than the time)
 
@@ -150,7 +166,7 @@ static void show(SDL_Surface *s) {
 // Wait so many seconds, or less for a tap or the button; what it was
 static int wait_for(int secs) {
 	struct timespec t;
-	clock_gettime(CLOCK_REALTIME, &t);
+	clock_gettime(CLOCK_MONOTONIC, &t); // (not the wall clock, which NTP moves after a start)
 	t.tv_sec += secs;
 	pthread_mutex_lock(&mu);
 	while (woke == WOKE_TIME && pthread_cond_timedwait(&tap_cond, &mu, &t) != ETIMEDOUT) {}
@@ -184,47 +200,61 @@ static size_t grow(char *p, size_t size, size_t n, void *ctx) {
 	return add;
 }
 
-// GET a URL (or POST to it, with a body), with headers ("Name: value", NULL-terminated); the reply's body, or false
-static bool request(const char *url, const char *const *headers, const char *post, struct buf *out) {
+// GET a URL (or POST to it, with a body), with headers ("Name: value", NULL-terminated); the reply's body and HTTP status, or false. HTTPS only. Redirects are followed only for screens (follow): the API's calls carry the device's key, which mustn't go on to another host.
+static bool request(const char *url, const char *const *headers, const char *post, bool follow, struct buf *out, long *status) {
+	*out = (struct buf){ 0 };
+	if (status) *status = 0;
 	CURL *c = curl_easy_init();
 	if (!c) return false;
 	struct curl_slist *hl = NULL;
 	for (int i = 0; headers && headers[i]; i++) hl = curl_slist_append(hl, headers[i]);
-	*out = (struct buf){ 0 };
 	curl_easy_setopt(c, CURLOPT_URL, url);
 	curl_easy_setopt(c, CURLOPT_HTTPHEADER, hl);
 	curl_easy_setopt(c, CURLOPT_USERAGENT, "OpenFrame-TRMNL/" FW_VERSION);
-	curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
+	curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, follow ? 1L : 0L);
+	curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, "https");
+	curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS_STR, "https");
+	curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
 	curl_easy_setopt(c, CURLOPT_TIMEOUT, 30L);
 	curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, grow);
 	curl_easy_setopt(c, CURLOPT_WRITEDATA, out);
 	if (post) curl_easy_setopt(c, CURLOPT_POSTFIELDS, post);
 	CURLcode r = curl_easy_perform(c);
 	if (r != CURLE_OK) errf_("%s: %s", url, curl_easy_strerror(r));
+	else if (status) curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, status);
 	curl_slist_free_all(hl);
 	curl_easy_cleanup(c);
 	if (r != CURLE_OK) { free(out->d); *out = (struct buf){ 0 }; }
 	return r == CURLE_OK;
 }
-static bool get(const char *url, const char *const *headers, struct buf *out) { return request(url, headers, NULL, out); }
 
 // A call to TRMNL's API: its JSON reply (TRMNL answers errors with JSON too), or NULL if it couldn't be reached or read
 static json_t *api(const char *path, const char *const *headers) {
 	char url[256];
 	snprintf(url, sizeof url, API "/api/%s", path);
 	struct buf b;
-	if (!get(url, headers, &b)) return NULL;
+	long code;
+	if (!request(url, headers, NULL, false, &b, &code)) return NULL;
 	json_error_t err;
 	json_t *j = json_loadb((const char *)b.d, b.n, 0, &err);
-	if (!j) errf_("%s: not JSON (%s)", path, err.text);
+	if (!j) errf_("%s: HTTP %ld, not JSON (%s)", path, code, err.text);
 	free(b.d);
 	return j;
 }
 
 static const char *jstr(json_t *j, const char *k) { return json_string_value(json_object_get(j, k)); }
+// A whole number from a reply, however it's sent (a number, or text, as TRMNL's documented examples have refresh_rate), kept within a day either way so nothing overflows
 static long jint(json_t *j, const char *k, long def) {
 	json_t *v = json_object_get(j, k);
-	return json_is_integer(v) ? (long)json_integer_value(v) : json_is_real(v) ? (long)json_real_value(v) : def;
+	double d;
+	if (json_is_integer(v)) d = (double)json_integer_value(v);
+	else if (json_is_real(v)) d = json_real_value(v);
+	else if (json_is_string(v) && *json_string_value(v)) {
+		char *end;
+		d = strtod(json_string_value(v), &end);
+		if (*end) return def;
+	} else return def;
+	return d != d ? def : d < -86400 ? -86400 : d > 86400 ? 86400 : (long)d;
 }
 
 // What's kept for TRMNL's log, sent to it ({"logs": [{"message", "created_at"}...]}), and forgotten once it has it
@@ -239,11 +269,12 @@ static void post_logs(const char *id_h, const char *key_h) {
 	char *text = json_dumps(body, JSON_COMPACT);
 	json_decref(body);
 	const char *h[] = { id_h, key_h, "Content-Type: application/json", NULL };
-	struct buf b;
-	bool sent = text && request(API "/api/log", h, text, &b);
+	struct buf b = { 0 };
+	long code = 0;
+	bool sent = text && request(API "/api/log", h, text, false, &b, &code);
 	free(text);
-	if (!sent) return;
 	free(b.d);
+	if (!sent || code < 200 || code > 299) return; // (kept for next time: TRMNL hasn't them)
 	pthread_mutex_lock(&log_mu); // (what came meanwhile stays)
 	memmove(log_msg, log_msg + n, sizeof log_msg[0] * (log_n - n));
 	memmove(log_at, log_at + n, sizeof log_at[0] * (log_n - n));
@@ -278,25 +309,44 @@ static int rssi(void) {
 	return level < -120 || level > 0 ? -30 : level;
 }
 
-// Its MAC address, as TRMNL knows a device by: the Wi-Fi card's, burned into the card, else Ethernet's (which OpenBeak's firmware keeps the same for the unit)
-static bool mac_address(char *out, size_t n) {
-	const char *ifs[] = { "wlan0", "eth0" };
-	for (int i = 0; i < 2; i++) {
-		char p[64], a[32] = "";
-		snprintf(p, sizeof p, "/sys/class/net/%s/address", ifs[i]);
-		FILE *f = fopen(p, "r");
-		if (!f) continue;
-		if (!fgets(a, sizeof a, f)) a[0] = 0;
-		fclose(f);
-		a[strcspn(a, "\n")] = 0;
-		for (char *c = a; *c; c++) if (*c >= 'a' && *c <= 'f') *c -= 32;
-		if (strlen(a) == 17 && strcmp(a, "00:00:00:00:00:00")) { snprintf(out, n, "%s", a); return true; }
+// An interface's MAC address, in capitals, or false
+static bool iface_mac(const char *iface, char *out, size_t n) {
+	char p[64], a[32] = "";
+	snprintf(p, sizeof p, "/sys/class/net/%s/address", iface);
+	FILE *f = fopen(p, "r");
+	if (!f) return false;
+	if (!fgets(a, sizeof a, f)) a[0] = 0;
+	fclose(f);
+	a[strcspn(a, "\n")] = 0;
+	for (char *c = a; *c; c++) if (*c >= 'a' && *c <= 'f') *c -= 32;
+	if (strlen(a) != 17 || !strcmp(a, "00:00:00:00:00:00")) return false;
+	snprintf(out, n, "%s", a);
+	return true;
+}
+
+// Its MAC address, as TRMNL knows a device by: the one it was set up with, if it's one of this OpenFrame's; else the Wi-Fi card's, burned into the card, else Ethernet's (which OpenBeak's firmware keeps the same for the unit). Opened as it starts, the Wi-Fi card can come after Ethernet, so for its first 20 s it waits for the address it was set up with or the card's before taking Ethernet's.
+static bool mac_address(const char *saved, char *out, size_t n) {
+	for (int t = 0;; t++) {
+		char w[24] = "", e[24] = "";
+		bool hw = iface_mac("wlan0", w, sizeof w), he = iface_mac("eth0", e, sizeof e);
+		if (saved[0] && ((hw && !strcmp(w, saved)) || (he && !strcmp(e, saved)))) { snprintf(out, n, "%s", saved); return true; }
+		if (hw && (!saved[0] || t >= 20)) { snprintf(out, n, "%s", w); return true; }
+		if (he && t >= 20) { snprintf(out, n, "%s", e); return true; }
+		if (t >= 20 && !hw && !he) return false;
+		sleep(1);
 	}
-	return false;
 }
 
 static char state_path[512];
 static char api_key[128], friendly_id[32];
+
+// The address the key in the folder was given for, if there's one
+static void state_mac(char *out, size_t n) {
+	out[0] = 0;
+	json_t *j = json_load_file(state_path, 0, NULL);
+	if (j && jstr(j, "mac")) snprintf(out, n, "%s", jstr(j, "mac"));
+	json_decref(j);
+}
 
 static void state_load(const char *mac) {
 	api_key[0] = friendly_id[0] = 0;
@@ -322,12 +372,16 @@ static void state_save(const char *mac) {
 
 static void *worker(void *arg) {
 	(void)arg;
-	char mac[24];
-	if (!mac_address(mac, sizeof mac)) { show(load_png("no-mac.png")); return NULL; }
+	char mac[24], saved[24];
+	state_mac(saved, sizeof saved);
+	while (!mac_address(saved, mac, sizeof mac)) { // (no network card yet: say so, and look again now and then)
+		show(load_png("no-mac.png"));
+		sleep(SETUP_EVERY);
+	}
 	state_load(mac);
 	char id_h[64], key_h[192], refresh_h[48], rssi_h[24], shown[256] = "";
 	snprintf(id_h, sizeof id_h, "ID: %s", mac);
-	int refresh = DEFAULT_REFRESH, woke_for = WOKE_TIME;
+	int refresh = DEFAULT_REFRESH, woke_for = WOKE_TIME, fails = 0;
 	SDL_Surface *now_s = NULL, *before_s = NULL; // copies of the screen showing and the one before it, for rewind
 	for (;;) {
 		if (!api_key[0]) {
@@ -369,9 +423,15 @@ static void *worker(void *arg) {
 			api_key[0] = 0;
 			state_save(mac);
 			json_decref(r);
+			wait_for(SETUP_EVERY); // (not straight back: a server that gives a key and then refuses it would have it spin)
 			continue;
 		}
-		if (r) {
+		if (!r) {
+			// TRMNL not reached (or not making sense): if nothing's shown yet, say so rather than a blank screen, and try again sooner at first (after a start, the clock isn't set until NTP, and TLS fails till it is)
+			if (!now_s && !fails) show(load_png("offline.png"));
+			next = ++fails <= 6 ? 10 : MIN_REFRESH;
+		} else {
+			fails = 0;
 			long rr = jint(r, "refresh_rate", refresh); // (the button's reply has none: as it was)
 			next = rr < MIN_REFRESH ? MIN_REFRESH : rr > 86400 ? 86400 : (int)rr;
 			const char *url = jstr(r, "image_url"), *name = jstr(r, "filename"), *action = button ? jstr(r, "action") : NULL;
@@ -384,7 +444,7 @@ static void *worker(void *arg) {
 					SDL_Surface *t = now_s;
 					now_s = before_s;
 					before_s = t;
-					show(SDL_DuplicateSurface(now_s));
+					show(copy(now_s));
 					shown[0] = 0; // (so the next screen is fetched whatever its name)
 				}
 			} else if (action && (!strcmp(action, "sleep") || !strcmp(action, "send_to_me"))) {
@@ -396,12 +456,13 @@ static void *worker(void *arg) {
 				// (the same name is the same screen: nothing to fetch)
 				if (!name || strcmp(name, shown)) {
 					struct buf b;
-					SDL_Surface *s = get(url, NULL, &b) ? decode(b.d, b.n) : NULL;
-					if (b.d) free(b.d);
+					long code;
+					SDL_Surface *s = request(url, NULL, NULL, true, &b, &code) && code / 100 == 2 ? decode(b.d, b.n) : NULL;
+					free(b.d);
 					if (s) {
 						SDL_FreeSurface(before_s);
 						before_s = now_s;
-						now_s = SDL_DuplicateSurface(s);
+						now_s = copy(s);
 						show(s);
 						snprintf(shown, sizeof shown, "%s", name ? name : "");
 					} else {
@@ -410,7 +471,10 @@ static void *worker(void *arg) {
 					}
 				}
 				logf_("screen %s, next in %d s", name ? name : "?", next);
-			} else errf_("display: nothing to show (status %ld)", jint(r, "status", 0));
+			} else {
+				errf_("display: nothing to show (status %ld)", jint(r, "status", 0));
+				next = MIN_REFRESH; // (not a whole refresh for an error)
+			}
 			json_decref(r);
 			post_logs(id_h, key_h);
 		}
@@ -424,6 +488,10 @@ int main(int argc, char **argv) {
 	(void)argc; (void)argv;
 	snprintf(state_path, sizeof state_path, "%s/trmnl.json", getenv("HOME") ? getenv("HOME") : ".");
 	curl_global_init(CURL_GLOBAL_DEFAULT);
+	pthread_condattr_t ca;
+	pthread_condattr_init(&ca);
+	pthread_condattr_setclock(&ca, CLOCK_MONOTONIC);
+	pthread_cond_init(&tap_cond, &ca);
 	if (SDL_Init(SDL_INIT_VIDEO) != 0) { logf_("SDL: %s", SDL_GetError()); return 1; }
 	ev_screen = SDL_RegisterEvents(1);
 	SDL_Window *win = SDL_CreateWindow("TRMNL", 0, 0, W, H, SDL_WINDOW_FULLSCREEN | SDL_WINDOW_BORDERLESS);
