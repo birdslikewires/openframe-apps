@@ -1,3 +1,32 @@
+Package: ofapp-shairport-sync
+Version: 5.6.3-26.11.9
+Architecture: i386
+Maintainer: OpenFrame Project <noreply@openbeak.net>
+Installed-Size: 1905
+Depends: libasound2t64 (>= 1.0.27), libavahi-client3 (>= 0.6.16), libavahi-common3 (>= 0.6.16), libc6 (>= 2.38), libconfig11 (>= 1.7.3), libgcc-s1 (>= 7), libgcrypt20 (>= 1.11.0), libplist-2.0-4 (>= 2.3.0), libpopt0 (>= 1.14), libsodium23 (>= 1.0.8), libsoxr0 (>= 0.1.0), libssl3t64 (>= 3.0.0), libuuid1 (>= 2.31.1), avahi-daemon, alsa-utils
+Filename: pool/trixie-testing/ofapp-shairport-sync_5.6.3-26.11.9_i386.deb
+Size: 655668
+MD5sum: e7dab345816dd30d3d67111d32ece8da
+SHA1: 36d304e2d02829b997c8b5e9074e8775d8748e4e
+SHA256: b5239b07e783dc3bd648698aa31533325a214f0b2911580a96ae0f999acfc504
+Section: misc
+Priority: optional
+Homepage: https://github.com/mikebrady/shairport-sync
+Description: Play music from an iPhone, iPad or Mac.
+ Shairport Sync makes the OpenFrame an AirPlay 2 speaker. Choose it on an iPhone, iPad or Mac, and the music plays here, on the OpenFrame's own speaker or its USB DAC.
+ .
+ Several speakers can play together in time, so the OpenFrame can join HomePods, other AirPlay speakers or more OpenFrames around the house, all in step.
+ .
+ It appears under the name the OpenFrame has in Settings, under About. It runs in the background, whatever is on the screen.
+X-Sprite-Allow: network sound lowports
+X-Sprite-Author: Mike Brady and the Shairport Sync contributors
+X-Sprite-Color: 2f6f73
+X-Sprite-Community: https://github.com/mikebrady/shairport-sync/discussions
+X-Sprite-Icon: speaker
+X-Sprite-Kind: service
+X-Sprite-Licence: MIT, LGPL-2.1+ and GPL-2
+X-Sprite-Name: Shairport Sync
+
 Package: ofapp-squeezeplay
 Version: 26.11.5
 Architecture: i386
@@ -30,16 +59,16 @@ X-Sprite-Licence: BSD-3-Clause, GPL-3.0-or-later
 X-Sprite-Name: SqueezePlay
 
 Package: ofapp-terminal
-Version: 26.11.3
-Architecture: all
+Version: 26.11.4
+Architecture: i386
 Maintainer: OpenFrame Project <noreply@openbeak.net>
-Installed-Size: 3
-Depends: foot, fonts-dejavu-mono
-Filename: pool/trixie-testing/ofapp-terminal_26.11.3_all.deb
-Size: 3140
-MD5sum: 06c6cf35fa7b8a37b865af0186f492e2
-SHA1: 9cd4a39d47a740db84725b64cdf388ea0f0c6250
-SHA256: 3b33e28f9e576a528a796c550771112ffe9b5c5a1aa0fdd2ee002da2649c1787
+Installed-Size: 1553
+Depends: libc6 (>= 2.38), libexpat1 (>= 2.0.1), libfreetype6 (>= 2.9.1), libpixman-1-0 (>= 0.30.0), libwayland-client0 (>= 1.20.0), libwayland-cursor0 (>= 1.0.2), libxkbcommon0 (>= 1.0.0), libnss-wrapper, openssh-client
+Filename: pool/trixie-testing/ofapp-terminal_26.11.4_i386.deb
+Size: 625400
+MD5sum: 9660e92bf457ede5c3e35643c54ccbf9
+SHA1: bee419165fdd0a5a306b41ea74fd84f7ff97bc41
+SHA256: 7b9ba9ad3cffb378d1b8b4f0d75deb4b3264c1ee244013c681285bd4dde265c3
 Section: misc
 Priority: optional
 Homepage: https://codeberg.org/dnkl/foot
@@ -59,16 +88,16 @@ X-Sprite-Licence: MIT, GPL-3.0-or-later
 X-Sprite-Name: Terminal
 
 Package: ofapp-trmnl
-Version: 26.11.5
+Version: 26.11.6
 Architecture: i386
 Maintainer: OpenFrame Project <noreply@openbeak.net>
-Installed-Size: 104
+Installed-Size: 119
 Depends: libc6 (>= 2.34), libcurl4t64 (>= 7.16.2), libjansson4 (>= 2.14), libpng16-16t64 (>= 1.6.46), libwebp7 (>= 1.5.0), ca-certificates
-Filename: pool/trixie-testing/ofapp-trmnl_26.11.5_i386.deb
-Size: 68224
-MD5sum: 60e29af6ab57c882679379fa7fb10e9e
-SHA1: 8ec25ff3a9d078c86223f1d19b2d975ffa9f9011
-SHA256: 4d8c72db1f157919df12030f45c400e4a3d3815ff5333aabd3d28b6dc44f6a23
+Filename: pool/trixie-testing/ofapp-trmnl_26.11.6_i386.deb
+Size: 79828
+MD5sum: 0e60ae3026c811795fb4bf6c1a7f2d57
+SHA1: 3861b0db699eb96f25fabc2d89a910dc0ec6a97d
+SHA256: 41f5d557477522aa87c86486543e00e4f2f1903afb0a7c3cc9ba68536f553981
 Section: misc
 Priority: optional
 Homepage: https://github.com/birdslikewires/openframe-apps/tree/main/apps/trmnl
