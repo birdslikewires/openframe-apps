@@ -1,0 +1,13 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: TRMNL for the OpenFrame
+Source: https://github.com/birdslikewires/openframe-apps/tree/main/apps/trmnl
+
+Files: *
+Copyright: 2026 Andrew Davison
+License: GPL-3.0-or-later
+Comment: A client for TRMNL's device API, in C, after openframe-trmnl (https://github.com/birdslikewires/openframe-trmnl). TRMNL is a trademark of TRMNL Holdings LLC, which isn't involved in this app; the screens it shows are drawn by TRMNL's servers for its owner's account.
+
+License: GPL-3.0-or-later
+ This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+ .
+ On Debian systems, the full text of the GNU General Public License version 3 is in /usr/share/common-licenses/GPL-3.

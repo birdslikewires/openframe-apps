@@ -1,0 +1,2 @@
+# The certificates libcurl checks trmnl.com's with (the libraries it links against are found from it)
+ca-certificates

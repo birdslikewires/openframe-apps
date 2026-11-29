@@ -1,0 +1,12 @@
+summary=Your TRMNL dashboard, full screen.
+version=1.0
+author=Andrew Davison
+licence=GPL-3.0-or-later
+source=https://github.com/birdslikewires/openframe-apps/tree/main/apps/trmnl
+community=https://github.com/birdslikewires/openframe-apps/issues
+
+TRMNL puts your calendar, the weather, news and hundreds of other plugins on one calm screen that changes by itself through the day. This shows your TRMNL dashboard on the OpenFrame, full screen, with the next screen a tap away.
+
+It needs a TRMNL account and a BYOD licence for the OpenFrame, from trmnl.com. The first time it opens, it shows the OpenFrame's MAC address. Add a device at trmnl.com, choose OpenPeak OpenFrame as its model, and enter that address under Developer Perks, and your dashboard appears by itself within a minute.
+
+It can be the screensaver too, chosen in Settings under Display. To make the OpenFrame a dedicated TRMNL display instead, touch and hold its tile and choose Open at startup. TRMNL's own help is at help.trmnl.com.
