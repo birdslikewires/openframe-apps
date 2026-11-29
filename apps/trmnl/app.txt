@@ -1,8 +1,8 @@
 # TRMNL, as the interface shows and runs it: this OpenFrame's TRMNL dashboard, full screen, through Xwayland (an SDL window), from its tile or as the screensaver, if it's chosen as one. It needs the network, as TRMNL's servers draw every screen.
 name=TRMNL
 exec=/usr/lib/ofapp-trmnl/trmnl
-icon=layout-dashboard
-color=f06b23
+icon=trmnl
+color=f8654b
 display=x11
 allow=network
 screensaver=yes
