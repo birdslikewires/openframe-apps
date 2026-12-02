@@ -1,0 +1,208 @@
+Package: ofapp-freedoom
+Version: 26.12.2
+Architecture: i386
+Maintainer: OpenFrame Project <noreply@openbeak.net>
+Installed-Size: 29152
+Depends: libc6 (>= 2.34)
+Filename: pool/trixie-testing/ofapp-freedoom_26.12.2_i386.deb
+Size: 7522296
+MD5sum: 41787f7721053c99bbf5e5e80253110e
+SHA1: ea19e1a9e7909cf2a07682928b7e66fa67f5535c
+SHA256: 94b44ae50c59e6bc53bc045c6c375ac999a3db7fffede4017bbea0e2e72113ab
+Section: misc
+Priority: optional
+Homepage: https://github.com/chocolate-doom/chocolate-doom
+Description: The classic first-person shooter, with touch controls.
+ Freedoom is a complete, free game for the Doom engine: four episodes of new levels, monsters, weapons and music. This is Phase 1, played on Chocolate Doom, which plays as the original did in 1993.
+ .
+ It's made for the OpenFrame's touchscreen. Drag on the picture to move: up and down from where you touch walk forward and back, further to run, and side to side turns. Tap to open doors and press switches. Fire is the big button on the right, and turns too as you slide your finger along it, so you can keep your aim. Menu, Map and Gun (the next weapon) are on the left. In the menus, touch what you want.
+ .
+ With a keyboard plugged in, it plays as it always has, with the arrow keys, Ctrl to fire and Space to open doors, and the touchscreen still works alongside.
+ .
+ Go home and the game pauses until you come back, using next to nothing meanwhile. Saved games are kept between visits, and the game names them for you.
+X-Sprite-Allow: sound
+X-Sprite-Author: The Freedoom project, and Simon Howard and the Chocolate Doom contributors
+X-Sprite-Category: games
+X-Sprite-Color: 8b1a1a
+X-Sprite-Community: https://www.doomworld.com/forum/17-freedoom/
+X-Sprite-Icon: gamepad-2
+X-Sprite-Kind: app
+X-Sprite-Licence: BSD-3-Clause, GPL-2.0-or-later
+X-Sprite-Name: Freedoom
+
+Package: ofapp-hamclock
+Version: 4.33-26.12.1
+Architecture: i386
+Maintainer: OpenFrame Project <noreply@openbeak.net>
+Installed-Size: 2167
+Depends: libc6 (>= 2.38), libgcc-s1 (>= 4.2), libstdc++6 (>= 11), libx11-6
+Filename: pool/trixie-testing/ofapp-hamclock_4.33-26.12.1_i386.deb
+Size: 761956
+MD5sum: 4c21a6f462e7bb7aebebf1793e76a60c
+SHA1: 6b375602bfc1576f8cfbfca520bd8cb5dcb79f16
+SHA256: e37afc52f5c8c2656f036b7e3a5af9bf81dc774d4179392673b3748ec21e14b5
+Section: misc
+Priority: optional
+Homepage: https://github.com/openhamclock/hamclock
+Description: Live world map, space weather, and DX dashboard for amateur radio operators.
+ HamClock displays what the sun and the ionosphere are doing to radio, with solar flux, sunspots, the K index and band conditions, and DX spots if you'd like them.
+ .
+ The first time it starts, HamClock asks a few questions to set itself up. Its keyboard types the upper character when you tap the top half of a key, and the lower one from the bottom half, so a USB keyboard makes this easier.
+ .
+ Alternatively, while it's running you can interact with HamClock in a browser on another computer. Visit your OpenFrame's network address with ":8081/live.html" on the end, such as "http://192.168.1.20:8081/live.html".
+X-Sprite-Allow: network
+X-Sprite-Author: Elwood Downey and the openhamclock contributors
+X-Sprite-Color: b8860b
+X-Sprite-Community: https://discord.gg/wb8ATjVn6M
+X-Sprite-Icon: radio-tower
+X-Sprite-Kind: app
+X-Sprite-Licence: MIT
+X-Sprite-Name: HamClock
+
+Package: ofapp-lyrion
+Version: 9.1.1-26.12.1
+Architecture: i386
+Maintainer: OpenFrame Project <noreply@openbeak.net>
+Installed-Size: 33259
+Depends: libc6 (>= 2.38), zlib1g (>= 1:1.1.4), perl, perlapi-5.40.1, libclass-xsaccessor-perl, libdbd-sqlite3-perl, libdbi-perl, libencode-detect-perl, libev-perl, libhtml-parser-perl, libimage-scale-perl, libio-aio-perl, libio-interface-perl, libjson-xs-perl, liblinux-inotify2-perl, libsub-name-perl, libtemplate-perl, libxml-parser-perl, libyaml-libyaml-perl, flac, faad, sox, wavpack, lame
+Filename: pool/trixie-testing/ofapp-lyrion_9.1.1-26.12.1_i386.deb
+Size: 9591672
+MD5sum: 28f04f10d5bc0cbd0162a2f476645b93
+SHA1: f323288261eb84cc6bb5389f065de0febc149d2c
+SHA256: 84ac14bb204c4e2e977becde292e0efd936a9b06560209d037853bba50bfb4b9
+Section: misc
+Priority: optional
+Homepage: https://github.com/LMS-Community/slimserver
+Description: Your own music library, for SqueezePlay and Squeezebox players.
+ Lyrion Music Server, which used to be Logitech Media Server, keeps your music library and plays it to Squeezebox players around the house, including SqueezePlay on this OpenFrame, which finds it by itself.
+ .
+ It runs in the background, whatever is on the screen. Your music can be on a USB drive plugged into the OpenFrame, or on a computer or NAS on your network, which you can add in Settings, under Services. Lyrion only reads your music, and never changes it.
+ .
+ Set it up from a phone or a computer, at the address shown in Settings, under Services, where a QR code takes you straight there. A large library takes a while to scan the first time.
+X-Sprite-Allow: network music
+X-Sprite-Author: Logitech and the Lyrion community
+X-Sprite-Color: 4b6a88
+X-Sprite-Community: https://forums.lyrion.org/
+X-Sprite-Icon: server
+X-Sprite-Kind: service
+X-Sprite-Licence: GPL-2.0
+X-Sprite-Name: Lyrion Music Server
+
+Package: ofapp-shairport-sync
+Version: 5.6.3-26.12.1
+Architecture: i386
+Maintainer: OpenFrame Project <noreply@openbeak.net>
+Installed-Size: 1905
+Depends: libasound2t64 (>= 1.0.27), libavahi-client3 (>= 0.6.16), libavahi-common3 (>= 0.6.16), libc6 (>= 2.38), libconfig11 (>= 1.7.3), libgcc-s1 (>= 7), libgcrypt20 (>= 1.11.0), libplist-2.0-4 (>= 2.3.0), libpopt0 (>= 1.14), libsodium23 (>= 1.0.8), libsoxr0 (>= 0.1.0), libssl3t64 (>= 3.0.0), libuuid1 (>= 2.31.1), avahi-daemon, alsa-utils
+Filename: pool/trixie-testing/ofapp-shairport-sync_5.6.3-26.12.1_i386.deb
+Size: 655976
+MD5sum: d40ff9fee1bf4571a99b639891e7d708
+SHA1: 93620c29c53cc85304e5d19c418197eea72b8f7a
+SHA256: bd0f0bfc236ea54ffae185a7d979c2d0ebf154f62bfac45e49d677a1abb82533
+Section: misc
+Priority: optional
+Homepage: https://github.com/mikebrady/shairport-sync
+Description: Play music from an iPhone, iPad or Mac.
+ Shairport Sync makes the OpenFrame an AirPlay 2 speaker. Choose it on an iPhone, iPad or Mac, and the music plays here, on the OpenFrame's own speaker or its USB DAC.
+ .
+ Several speakers can play together in time, so the OpenFrame can join HomePods, other AirPlay speakers or more OpenFrames around the house, all in step.
+ .
+ It appears under the name the OpenFrame has in Settings, under About. It runs in the background, whatever is on the screen.
+X-Sprite-Allow: network sound lowports
+X-Sprite-Author: Mike Brady and the Shairport Sync contributors
+X-Sprite-Color: 2f6f73
+X-Sprite-Community: https://github.com/mikebrady/shairport-sync/discussions
+X-Sprite-Icon: speaker
+X-Sprite-Kind: service
+X-Sprite-Licence: MIT, LGPL-2.1+ and GPL-2
+X-Sprite-Name: Shairport Sync
+
+Package: ofapp-squeezeplay
+Version: 26.12.1
+Architecture: i386
+Maintainer: OpenFrame Project <noreply@openbeak.net>
+Installed-Size: 20729
+Depends: libasound2t64 (>= 1.0.16), libc6 (>= 2.38), libexpat1 (>= 2.0.1), libfaad2 (>= 2.7), libflac14 (>= 1.5.0), libfreetype6 (>= 2.2.1), libjpeg62-turbo (>= 1.3.1), libluajit-5.1-2 (>= 2.0.4) | libluajit-5.1-2 (>= 2.1.0+openresty), libmad0 (>= 0.15.1b-3), libmpg123-0t64 (>= 1.26.0), libopusfile0 (>= 0.5), libpng16-16t64 (>= 1.6.46), libsoxr0 (>= 0.1.0), libssl3t64 (>= 3.0.0), libtiff6 (>= 4.0.3), libvorbisfile3 (>= 1.1.2), libwebp7 (>= 1.5.0), zlib1g (>= 1:1.1.4)
+Filename: pool/trixie-testing/ofapp-squeezeplay_26.12.1_i386.deb
+Size: 14114240
+MD5sum: 2b191be45ad003367f5c0a5870d0ed9d
+SHA1: 85cce9f510d669bcd64e92708e723702bdc243a4
+SHA256: cf74d5176126ee85987c325de81df84bafe217a4959d3ddbb5ed0d1e83438fb6
+Section: misc
+Priority: optional
+Homepage: https://github.com/ralph-irving/jivelite
+Description: Play your media from Lyrion Music Server.
+ SqueezePlay makes your OpenFrame a Squeezebox again. It plays audio served by Lyrion Music Server and its touch controls let you control it locally, or on any other player in the house.
+ .
+ It needs Lyrion running on a computer of some type on your network, but you can run both right here from your OpenFrame. Look for Lyrion Music Server in the Services section of the Shop.
+ .
+ This version of SqueezePlay uses JiveLite, the interface Squeezebox Touch and Radio owners will recognise, with the skin made for 800x480 screens, and squeezelite as the underlying player.
+ .
+ The OpenFrame's own mixer sets the maximum volume SqueezePlay can output. If you use a USB DAC in direct mode and want the music exactly as it is, set the player's volume to stay at 100% in Lyrion's player settings, under Audio.
+X-Sprite-Allow: network sound
+X-Sprite-Author: Logitech, Adrian Smith, Ralph Irving and contributors
+X-Sprite-Color: 2a8c82
+X-Sprite-Community: https://forums.lyrion.org/
+X-Sprite-Icon: list-music
+X-Sprite-Kind: app
+X-Sprite-Licence: BSD-3-Clause, GPL-3.0-or-later
+X-Sprite-Name: SqueezePlay
+
+Package: ofapp-terminal
+Version: 26.12.2
+Architecture: i386
+Maintainer: OpenFrame Project <noreply@openbeak.net>
+Installed-Size: 1553
+Depends: libc6 (>= 2.38), libexpat1 (>= 2.0.1), libfreetype6 (>= 2.9.1), libpixman-1-0 (>= 0.30.0), libwayland-client0 (>= 1.20.0), libwayland-cursor0 (>= 1.0.2), libxkbcommon0 (>= 1.0.0), libnss-wrapper, openssh-client
+Filename: pool/trixie-testing/ofapp-terminal_26.12.2_i386.deb
+Size: 625492
+MD5sum: d1274a2b7625e2f18481bbc94688c26a
+SHA1: 83d6568f5a73673df1d25082ed0f176beeb2ea56
+SHA256: 117b31d842287a3f4cdd830da2465cda54b1da0333da3f99083f1bc90538a4a8
+Section: misc
+Priority: optional
+Homepage: https://codeberg.org/dnkl/foot
+Description: A terminal, for SSH and the command line, with a keyboard.
+ A full-screen terminal for the OpenFrame, using foot, so a keyboard plugged in makes it a small terminal for reaching your other computers by SSH, or for the command line.
+ .
+ It needs a keyboard, plugged in or on a wireless USB receiver. Choose its layout in Settings, under Display. Scroll back with a finger, and copy and paste with Ctrl+Shift+C and Ctrl+Shift+V.
+ .
+ The Terminal runs in a space of its own and can't change anything on the OpenFrame. To look after the OpenFrame itself, turn SSH on in Settings and connect from here with ssh of@localhost. SSH keys and known hosts are kept between visits. Type exit to close it.
+X-Sprite-Allow: network
+X-Sprite-Author: Daniel Eklöf and the foot contributors
+X-Sprite-Color: 2f3b46
+X-Sprite-Community: https://codeberg.org/dnkl/foot/issues
+X-Sprite-Icon: terminal
+X-Sprite-Kind: app
+X-Sprite-Licence: MIT, GPL-3.0-or-later
+X-Sprite-Name: Terminal
+
+Package: ofapp-trmnl
+Version: 26.12.1
+Architecture: i386
+Maintainer: OpenFrame Project <noreply@openbeak.net>
+Installed-Size: 119
+Depends: libc6 (>= 2.34), libcurl4t64 (>= 7.16.2), libjansson4 (>= 2.14), libpng16-16t64 (>= 1.6.46), libwebp7 (>= 1.5.0), ca-certificates
+Filename: pool/trixie-testing/ofapp-trmnl_26.12.1_i386.deb
+Size: 79824
+MD5sum: b2b3f6f56afbaea9fd582be1c20cf40b
+SHA1: 93c3f76c1834169e78b69dcafb0c2dd3bfc17c10
+SHA256: 4c2db4eb37e903f2d17fc3c1eeee7379e74c377680b51f7f0eba6df8280b4d2b
+Section: misc
+Priority: optional
+Homepage: https://github.com/birdslikewires/openframe-apps/tree/main/apps/trmnl
+Description: Your TRMNL dashboard, full screen.
+ TRMNL puts your calendar, the weather, news and hundreds of other plugins on one calm screen that changes by itself through the day. This shows your TRMNL dashboard on the OpenFrame, full screen, with the next screen a tap away.
+ .
+ It needs a TRMNL account and a BYOD licence for the OpenFrame, from trmnl.com. The first time it opens, it shows the OpenFrame's MAC address. Add a device at trmnl.com, choose OpenPeak OpenFrame as its model, and enter that address under Developer Perks, and your dashboard appears by itself within a minute.
+ .
+ It can be the screensaver too, chosen in Settings under Display. To make the OpenFrame a dedicated TRMNL display instead, touch and hold its tile and choose Open at startup. TRMNL's own help is at help.trmnl.com.
+X-Sprite-Allow: network
+X-Sprite-Author: Andrew Davison
+X-Sprite-Color: f8654b
+X-Sprite-Community: https://github.com/birdslikewires/openframe-apps/issues
+X-Sprite-Icon: trmnl
+X-Sprite-Kind: app
+X-Sprite-Licence: GPL-3.0-or-later
+X-Sprite-Name: TRMNL
+

@@ -1,0 +1,1776 @@
+Chocolate Doom 3.1.1 for the OpenFrame: touch controls, and the work an OpenFrame 1's Atom Z520 can't spare. The new files are under the GNU GPL, version 2 or later, as Chocolate Doom is.
+
+- Touch controls (src/doom/d_touch.c, through src/i_touch.h): buttons in the columns either side of the picture, a drag on it to walk and turn, a tap for Use, and menus chosen by touch (src/doom/m_menu.c), with walking and turning put into each tic's command (src/doom/g_game.c).
+- In the background (the window losing the focus), the game pauses with its menu and goes quiet, and isn't drawn.
+- The picture goes straight into the window's surface, a palette lookup and a scale in one pass, and only what's changed goes to the X server, rather than through SDL's software renderer, which took three passes and sent the whole window every frame (src/i_video.c).
+- The OPL emulator skips slots that are silent, and the whole chip when it would only make silence or the music's paused (opl/), which more than halves the music's cost.
+- Sound effects expanded simply, as the cards of the time played them, rather than by SDL's resampler, which took 7 seconds at every start (src/i_sdlsound.c); no second's delay at the start, and no ENDOOM at the end.
+- Alone, the game sleeps until the next tic rather than waking every millisecond (src/d_loop.c).
+
+diff --git a/opl/opl3.c b/opl/opl3.c
+index f5bca4c..2a676e2 100644
+--- a/opl/opl3.c
++++ b/opl/opl3.c
+@@ -1043,6 +1043,37 @@ static Bit16s OPL3_ClipSample(Bit32s sample)
+     return (Bit16s)sample;
+ }
+ 
++//
++// OpenFrame: one slot's work for a sample. A slot that isn't keyed and has released all the
++// way is silent, and stays so until it's keyed again, when its phase starts again from 0 (the
++// envelope's reset), so working it out every sample, as the chip does, changes nothing anyone
++// can hear. Skipping it (after once more, so its output has settled) roughly halves the cost of
++// Doom's music on an OpenFrame's Atom, as the music uses 9 of the chip's 18 channels at most,
++// and fewer most of the time. Not in rhythm mode, whose noise generator moves on with every
++// slot worked out (Doom's music never uses it).
++//
++
++static void OPL3_SlotProcess(opl3_slot *slot)
++{
++    if (!slot->key && slot->eg_gen == envelope_gen_num_release
++     && slot->eg_rout == 0x1ff && !(slot->chip->rhy & 0x20))
++    {
++        if (slot->idle)
++        {
++            return;
++        }
++        slot->idle = 1;
++    }
++    else
++    {
++        slot->idle = 0;
++    }
++    OPL3_SlotCalcFB(slot);
++    OPL3_EnvelopeCalc(slot);
++    OPL3_PhaseGenerate(slot);
++    OPL3_SlotGenerate(slot);
++}
++
+ void OPL3_Generate(opl3_chip *chip, Bit16s *buf)
+ {
+     Bit8u ii;
+@@ -1054,10 +1085,7 @@ void OPL3_Generate(opl3_chip *chip, Bit16s *buf)
+ 
+     for (ii = 0; ii < 15; ii++)
+     {
+-        OPL3_SlotCalcFB(&chip->slot[ii]);
+-        OPL3_EnvelopeCalc(&chip->slot[ii]);
+-        OPL3_PhaseGenerate(&chip->slot[ii]);
+-        OPL3_SlotGenerate(&chip->slot[ii]);
++        OPL3_SlotProcess(&chip->slot[ii]);
+     }
+ 
+     chip->mixbuff[0] = 0;
+@@ -1073,20 +1101,14 @@ void OPL3_Generate(opl3_chip *chip, Bit16s *buf)
+ 
+     for (ii = 15; ii < 18; ii++)
+     {
+-        OPL3_SlotCalcFB(&chip->slot[ii]);
+-        OPL3_EnvelopeCalc(&chip->slot[ii]);
+-        OPL3_PhaseGenerate(&chip->slot[ii]);
+-        OPL3_SlotGenerate(&chip->slot[ii]);
++        OPL3_SlotProcess(&chip->slot[ii]);
+     }
+ 
+     buf[0] = OPL3_ClipSample(chip->mixbuff[0]);
+ 
+     for (ii = 18; ii < 33; ii++)
+     {
+-        OPL3_SlotCalcFB(&chip->slot[ii]);
+-        OPL3_EnvelopeCalc(&chip->slot[ii]);
+-        OPL3_PhaseGenerate(&chip->slot[ii]);
+-        OPL3_SlotGenerate(&chip->slot[ii]);
++        OPL3_SlotProcess(&chip->slot[ii]);
+     }
+ 
+     chip->mixbuff[1] = 0;
+@@ -1102,10 +1124,7 @@ void OPL3_Generate(opl3_chip *chip, Bit16s *buf)
+ 
+     for (ii = 33; ii < 36; ii++)
+     {
+-        OPL3_SlotCalcFB(&chip->slot[ii]);
+-        OPL3_EnvelopeCalc(&chip->slot[ii]);
+-        OPL3_PhaseGenerate(&chip->slot[ii]);
+-        OPL3_SlotGenerate(&chip->slot[ii]);
++        OPL3_SlotProcess(&chip->slot[ii]);
+     }
+ 
+     if ((chip->timer & 0x3f) == 0x3f)
+@@ -1365,6 +1384,28 @@ void OPL3_WriteRegBuffered(opl3_chip *chip, Bit16u reg, Bit8u v)
+     chip->writebuf_last = (chip->writebuf_last + 1) % OPL_WRITEBUF_SIZE;
+ }
+ 
++// OpenFrame: every slot silent (OPL3_SlotProcess) and nothing waiting to be
++// written to the chip, so it would only make silence: between songs, with the
++// music turned down, or paused (opl_sdl.c, FillBuffer).
++
++int OPL3_Silent(opl3_chip *chip)
++{
++    Bit8u ii;
++
++    if (chip->writebuf[chip->writebuf_cur].reg & 0x200)
++    {
++        return 0;
++    }
++    for (ii = 0; ii < 36; ii++)
++    {
++        if (!chip->slot[ii].idle)
++        {
++            return 0;
++        }
++    }
++    return 1;
++}
++
+ void OPL3_GenerateStream(opl3_chip *chip, Bit16s *sndptr, Bit32u numsamples)
+ {
+     Bit32u i;
+diff --git a/opl/opl3.h b/opl/opl3.h
+index 2a64037..d28e2db 100644
+--- a/opl/opl3.h
++++ b/opl/opl3.h
+@@ -79,6 +79,7 @@ struct _opl3_slot {
+     Bit32u pg_phase;
+     Bit16u pg_phase_out;
+     Bit8u slot_num;
++    Bit8u idle; // OpenFrame: released all the way and left so, so not worked out (opl3.c, OPL3_SlotProcess)
+ };
+ 
+ struct _opl3_channel {
+@@ -147,4 +148,5 @@ void OPL3_Reset(opl3_chip *chip, Bit32u samplerate);
+ void OPL3_WriteReg(opl3_chip *chip, Bit16u reg, Bit8u v);
+ void OPL3_WriteRegBuffered(opl3_chip *chip, Bit16u reg, Bit8u v);
+ void OPL3_GenerateStream(opl3_chip *chip, Bit16s *sndptr, Bit32u numsamples);
++int OPL3_Silent(opl3_chip *chip);
+ #endif
+diff --git a/opl/opl_sdl.c b/opl/opl_sdl.c
+index 2517de1..d7f05f5 100644
+--- a/opl/opl_sdl.c
++++ b/opl/opl_sdl.c
+@@ -69,6 +69,7 @@ static uint64_t current_time;
+ // If non-zero, playback is currently paused.
+ 
+ static int opl_sdl_paused;
++static unsigned int paused_samples; // (OpenFrame: how long, so far)
+ 
+ // Time offset (in us) due to the fact that callbacks
+ // were previously paused.
+@@ -169,6 +170,27 @@ static void FillBuffer(uint8_t *buffer, unsigned int nsamples)
+     // SDL mix buffer.
+     assert(nsamples < mixing_freq);
+ 
++    // OpenFrame: paused for a second, its notes as good as rung out (some
++    // are held, so they never would), or when the chip would only make
++    // silence, there's nothing to add, and no need to work it out
++    if (opl_sdl_paused)
++    {
++        if (paused_samples >= mixing_freq)
++        {
++            return;
++        }
++        paused_samples += nsamples;
++    }
++    else
++    {
++        paused_samples = 0;
++    }
++
++    if (OPL3_Silent(&opl_chip))
++    {
++        return;
++    }
++
+     // OPL output is generated into temporary buffer and then mixed
+     // (to avoid overflows etc.)
+     OPL3_GenerateStream(&opl_chip, (Bit16s *) mix_buffer, nsamples);
+diff --git a/src/d_loop.c b/src/d_loop.c
+index b963054..234097a 100644
+--- a/src/d_loop.c
++++ b/src/d_loop.c
+@@ -753,7 +753,11 @@ void TryRunTics (void)
+                 return;
+             }
+ 
+-            I_Sleep(1);
++            // OpenFrame: alone, nothing comes before the next tic, so sleep
++            // till then, rather than waking every millisecond to look (a
++            // thousand times a second, which on an OpenFrame's Atom is a
++            // twentieth of it, in the background as well)
++            I_Sleep(net_client_connected ? 1 : I_MsUntilNextTic());
+         }
+     }
+ 
+diff --git a/src/doom/CMakeLists.txt b/src/doom/CMakeLists.txt
+index 6e878a0..0b6e702 100644
+--- a/src/doom/CMakeLists.txt
++++ b/src/doom/CMakeLists.txt
+@@ -14,6 +14,7 @@ add_library(doom STATIC
+             d_items.c       d_items.h
+             d_main.c        d_main.h
+             d_net.c
++            d_touch.c       d_touch.h
+                             doomdata.h
+             doomdef.c       doomdef.h
+             doomstat.c      doomstat.h
+diff --git a/src/doom/Makefile.am b/src/doom/Makefile.am
+index 1f4e8c4..0e1e665 100644
+--- a/src/doom/Makefile.am
++++ b/src/doom/Makefile.am
+@@ -22,6 +22,7 @@ deh_weapon.c                    \
+ d_items.c          d_items.h    \
+ d_main.c           d_main.h     \
+ d_net.c                         \
++d_touch.c          d_touch.h    \
+                    doomdata.h   \
+ doomdef.c          doomdef.h    \
+ doomstat.c         doomstat.h   \
+diff --git a/src/doom/d_main.c b/src/doom/d_main.c
+index 014e487..be45b4e 100644
+--- a/src/doom/d_main.c
++++ b/src/doom/d_main.c
+@@ -74,6 +74,7 @@
+ #include "statdump.h"
+ 
+ #include "d_main.h"
++#include "d_touch.h"
+ 
+ #include "doom_icon.c"
+ 
+@@ -120,7 +121,7 @@ boolean         storedemo;
+ // If true, the main game loop has started.
+ boolean         main_loop_started = false;
+ 
+-int             show_endoom = 1;
++int             show_endoom = 0; // (OpenFrame: there's no keyboard to put it away)
+ int             show_diskicon = 1;
+ 
+ 
+@@ -472,6 +473,7 @@ void D_DoomLoop (void)
+     I_SetWindowTitle(gamedescription);
+     I_GraphicsCheckCommandLine();
+     I_SetGrabMouseCallback(D_GrabMouseCallback);
++    D_TouchInit();
+     I_RegisterWindowIcon(doom_icon_data, doom_icon_w, doom_icon_h);
+     I_InitGraphics();
+     EnableLoadingDisk();
+diff --git a/src/doom/d_touch.c b/src/doom/d_touch.c
+new file mode 100644
+index 0000000..276d0b1
+--- /dev/null
++++ b/src/doom/d_touch.c
+@@ -0,0 +1,828 @@
++//
++// Copyright(C) 2026 Andrew Davison
++//
++// This program is free software; you can redistribute it and/or
++// modify it under the terms of the GNU General Public License
++// as published by the Free Software Foundation; either version 2
++// of the License, or (at your option) any later version.
++//
++// This program is distributed in the hope that it will be useful,
++// but WITHOUT ANY WARRANTY; without even the implied warranty of
++// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++// GNU General Public License for more details.
++//
++// DESCRIPTION:
++//    OpenFrame: Doom's touch controls, for an OpenFrame's touchscreen, which
++//    is resistive and knows one touch at a time.
++//
++//    The picture fills the screen's height at 4:3, which leaves a column
++//    either side of it, and the buttons go there, never over the game. On the
++//    picture, a drag is a joystick: up and down from where it began walk
++//    forward and back (running, further), and side to side turns, as far as
++//    the finger goes. A tap is Use, for doors and switches. Fire turns as
++//    well, sideways, so the aim can be kept while firing.
++//
++//    In the menus, an item touched is chosen, and a slider's bar touched
++//    moves it there. A question has No and Yes, one a column, and a saved
++//    game is given a name, as there's nothing to type one with.
++//
++//    Everything a touch does is a key the game already knows (the keyboard's
++//    own, as set up), but walking and turning, which go into each tic's
++//    command as the mouse's would (D_TouchTiccmd).
++//
++
++#include <stdlib.h>
++
++#include "SDL.h"
++
++#include "doomtype.h"
++#include "doomkeys.h"
++#include "d_event.h"
++#include "i_swap.h"
++#include "i_timer.h"
++#include "i_touch.h"
++#include "i_video.h"
++#include "m_argv.h"
++#include "m_controls.h"
++#include "v_patch.h"
++#include "w_wad.h"
++#include "z_zone.h"
++#include "deh_str.h"
++
++#include "doomdef.h"
++#include "doomstat.h"
++#include "d_main.h"
++#include "d_touch.h"
++#include "hu_stuff.h"
++#include "m_menu.h"
++#include "s_sound.h"
++
++// The touchscreen wavers by a few pixels under a finger held still, so a
++// touch that moves less than this is a tap, or a drag that's yet to begin.
++#define TAP_SLOP 14
++
++// A tap is shorter than this, in milliseconds.
++#define TAP_MS 350
++
++// Up or down from where a drag began, nothing until this far, in pixels, then
++// faster, to running speed this much further.
++#define DEAD_ZONE 10
++#define FULL_SPEED 100
++#define MAX_SPEED 0x32  // forwardmove[1], running
++
++// Turning for a pixel sideways, in the 65536ths of a turn a tic's command
++// carries, at the menu's mouse sensitivity as it starts out (5): the picture's
++// width, 640 pixels, is about three quarters of a turn.
++#define TURN_PER_PIXEL 77
++
++// A key is held at least this many tics, so a tic sees it pressed, however
++// short the touch.
++#define HOLD_TICS 2
++
++// The buttons' columns must be at least this wide to hold them.
++#define MIN_COLUMN 48
++
++// Each button's margin, inside its part of the column.
++#define PAD 4
++
++typedef enum
++{
++    b_none,
++    b_menu,
++    b_back,
++    b_map,
++    b_weapon,
++    b_use,
++    b_fire,
++    b_yes,
++    b_no,
++    b_save,
++    NUMBUTTONS
++} button_t;
++
++static const char *labels[NUMBUTTONS] =
++{
++    "", "MENU", "BACK", "MAP", "GUN", "USE", "FIRE", "YES", "NO", "SAVE"
++};
++
++// A button's place in a column, from top to bottom, in sixths of its height.
++
++typedef struct
++{
++    button_t button;
++    int top, bottom;
++} place_t;
++
++typedef enum
++{
++    l_play,   // playing
++    l_menu,   // a menu
++    l_ask,    // a question, yes or no
++    l_name,   // a saved game's name
++    l_other,  // the demos, the screens between levels, the end
++    NUMLAYOUTS
++} layout_t;
++
++static const place_t layouts[NUMLAYOUTS][2][3] =
++{
++    [l_play] =  { { { b_menu, 0, 2 }, { b_map, 2, 4 }, { b_weapon, 4, 6 } },
++                  { { b_use, 0, 2 }, { b_fire, 2, 6 } } },
++    [l_menu] =  { { { b_back, 0, 2 } },
++                  { { b_none } } },
++    [l_ask] =   { { { b_no, 0, 6 } },
++                  { { b_yes, 0, 6 } } },
++    [l_name] =  { { { b_back, 0, 2 } },
++                  { { b_save, 0, 2 } } },
++    [l_other] = { { { b_menu, 0, 2 } },
++                  { { b_none } } },
++};
++
++// The touch, if there is one
++
++static enum { t_none, t_view, t_button, t_nothing } touching = t_none;
++static button_t pressed = b_none;
++static boolean joystick;        // a drag on the picture walks and turns
++static boolean moved;           // it's moved too far to be a tap
++static int start_x, start_y, last_x;
++static unsigned int start_ms;
++
++// What the next tic's command gets
++
++static int touch_forward;
++static int touch_turn;
++static int touch_weapon;
++
++// Keys pressed, to be let go of when they've been held long enough
++
++typedef struct
++{
++    int key;
++    int down;       // the tic it went down
++    int release;    // the tic to let go at, or 0 while it's held
++} held_t;
++
++static held_t held[8];
++
++// What the columns show, as last drawn
++
++static int drawn_layout = -1;
++static button_t drawn_pressed = b_none;
++
++// The music, paused while in the background
++
++static boolean background;
++
++static layout_t CurrentLayout(void)
++{
++    switch (M_TouchState())
++    {
++        case touchmenu_menu:
++            return l_menu;
++
++        case touchmenu_ask:
++            return l_ask;
++
++        case touchmenu_name:
++            return l_name;
++
++        case touchmenu_message:
++            return l_other;
++
++        default:
++            return gamestate == GS_LEVEL && !demoplayback ? l_play : l_other;
++    }
++}
++
++//
++// Keys
++//
++
++static void PostKey(evtype_t type, int key)
++{
++    event_t ev;
++
++    ev.type = type;
++    ev.data1 = key;
++    ev.data2 = key;
++    ev.data3 = key;
++    ev.data4 = ev.data5 = ev.data6 = 0;
++    D_PostEvent(&ev);
++}
++
++static void KeyDown(int key)
++{
++    int i, free_slot = -1;
++
++    if (key <= 0)
++    {
++        return;
++    }
++
++    PostKey(ev_keydown, key);
++
++    for (i = 0; i < arrlen(held); i++)
++    {
++        if (held[i].key == key)
++        {
++            held[i].down = I_GetTime();
++            held[i].release = 0;
++            return;
++        }
++        if (held[i].key == 0 && free_slot < 0)
++        {
++            free_slot = i;
++        }
++    }
++
++    if (free_slot >= 0)
++    {
++        held[free_slot].key = key;
++        held[free_slot].down = I_GetTime();
++        held[free_slot].release = 0;
++    }
++    else
++    {
++        // (never, with so few buttons, but it mustn't stay down)
++        PostKey(ev_keyup, key);
++    }
++}
++
++static void KeyUp(int key)
++{
++    int i;
++
++    for (i = 0; i < arrlen(held); i++)
++    {
++        if (held[i].key == key && key > 0)
++        {
++            held[i].release = held[i].down + HOLD_TICS;
++            if (held[i].release <= I_GetTime())
++            {
++                PostKey(ev_keyup, key);
++                held[i].key = 0;
++            }
++        }
++    }
++}
++
++static void Pulse(int key)
++{
++    KeyDown(key);
++    KeyUp(key);
++}
++
++static void ReleaseAll(void)
++{
++    int i;
++
++    for (i = 0; i < arrlen(held); i++)
++    {
++        if (held[i].key != 0)
++        {
++            PostKey(ev_keyup, held[i].key);
++            held[i].key = 0;
++        }
++    }
++}
++
++static void Tic(void)
++{
++    int i, now = I_GetTime();
++
++    for (i = 0; i < arrlen(held); i++)
++    {
++        if (held[i].key != 0 && held[i].release != 0 && held[i].release <= now)
++        {
++            PostKey(ev_keyup, held[i].key);
++            held[i].key = 0;
++        }
++    }
++}
++
++//
++// Touches
++//
++
++static int WindowHeight(const SDL_Rect *view)
++{
++    return view->y * 2 + view->h;
++}
++
++static const place_t *ColumnAt(const SDL_Rect *view, int x)
++{
++    if (view->x < MIN_COLUMN)
++    {
++        return NULL;
++    }
++    if (x < view->x)
++    {
++        return layouts[CurrentLayout()][0];
++    }
++    if (x >= view->x + view->w)
++    {
++        return layouts[CurrentLayout()][1];
++    }
++    return NULL;
++}
++
++static button_t ButtonAt(const SDL_Rect *view, int x, int y)
++{
++    const place_t *column = ColumnAt(view, x);
++    int i, sixth;
++
++    if (column == NULL)
++    {
++        return b_none;
++    }
++
++    sixth = (y * 6) / WindowHeight(view);
++
++    for (i = 0; i < 3; i++)
++    {
++        if (column[i].button != b_none
++         && sixth >= column[i].top && sixth < column[i].bottom)
++        {
++            return column[i].button;
++        }
++    }
++
++    return b_none;
++}
++
++static void ButtonDown(button_t button)
++{
++    switch (button)
++    {
++        case b_menu:
++            Pulse(key_menu_activate);
++            break;
++
++        case b_back:
++            Pulse(M_TouchBackKey());
++            break;
++
++        case b_map:
++            Pulse(key_map_toggle);
++            break;
++
++        case b_weapon:
++            touch_weapon = 1;
++            break;
++
++        case b_use:
++            KeyDown(key_use);
++            break;
++
++        case b_fire:
++            KeyDown(key_fire);
++            break;
++
++        case b_yes:
++            Pulse(key_menu_confirm);
++            break;
++
++        case b_no:
++            Pulse(key_menu_abort);
++            break;
++
++        case b_save:
++            Pulse(KEY_ENTER);
++            break;
++
++        default:
++            break;
++    }
++}
++
++static void ButtonUp(button_t button)
++{
++    if (button == b_use)
++    {
++        KeyUp(key_use);
++    }
++    else if (button == b_fire)
++    {
++        KeyUp(key_fire);
++    }
++}
++
++// A tap on the picture: an item in a menu, or Use.
++
++static void Tap(const SDL_Rect *view, int x, int y)
++{
++    int key, repeat;
++
++    switch (M_TouchState())
++    {
++        case touchmenu_menu:
++        case touchmenu_message:
++            key = M_TouchTap(((x - view->x) * SCREENWIDTH) / view->w,
++                             ((y - view->y) * SCREENHEIGHT) / view->h,
++                             &repeat);
++            while (key > 0 && repeat-- > 0)
++            {
++                Pulse(key);
++            }
++            break;
++
++        case touchmenu_ask:
++        case touchmenu_name:
++            break;
++
++        default:
++            Pulse(key_use);
++            break;
++    }
++}
++
++// Walking speed for a drag this far up (or, negative, down).
++
++static int Speed(int distance)
++{
++    int speed = abs(distance) - DEAD_ZONE;
++
++    if (speed <= 0)
++    {
++        return 0;
++    }
++
++    speed = (speed * MAX_SPEED) / FULL_SPEED;
++    if (speed > MAX_SPEED)
++    {
++        speed = MAX_SPEED;
++    }
++
++    return distance > 0 ? speed : -speed;
++}
++
++static void Release(const SDL_Rect *view, int x, int y)
++{
++    if (touching == t_view)
++    {
++        if (!moved && SDL_GetTicks() - start_ms < TAP_MS)
++        {
++            Tap(view, x, y);
++        }
++        touch_forward = 0;
++    }
++    else if (touching == t_button)
++    {
++        ButtonUp(pressed);
++    }
++
++    touching = t_none;
++    pressed = b_none;
++}
++
++static void Press(const SDL_Rect *view, int x, int y)
++{
++    button_t button;
++
++    // (a touch that ended without our hearing of it)
++    if (touching != t_none)
++    {
++        Release(view, last_x, start_y);
++    }
++
++    start_x = last_x = x;
++    start_y = y;
++    start_ms = SDL_GetTicks();
++    moved = false;
++
++    button = ButtonAt(view, x, y);
++
++    if (button != b_none)
++    {
++        touching = t_button;
++        pressed = button;
++        ButtonDown(button);
++    }
++    else if (x >= view->x && x < view->x + view->w)
++    {
++        touching = t_view;
++        joystick = CurrentLayout() == l_play;
++    }
++    else
++    {
++        touching = t_nothing;
++    }
++}
++
++static void Move(int x, int y)
++{
++    boolean turns;
++
++    // Nothing until it's clearly a drag; then from where it began.
++    if (!moved)
++    {
++        if (abs(x - start_x) <= TAP_SLOP && abs(y - start_y) <= TAP_SLOP)
++        {
++            return;
++        }
++        moved = true;
++    }
++
++    turns = (touching == t_view && joystick)
++         || (touching == t_button && pressed == b_fire);
++
++    if (turns)
++    {
++        touch_turn += ((x - last_x) * TURN_PER_PIXEL * (mouseSensitivity + 5))
++                    / 10;
++    }
++    last_x = x;
++
++    if (touching == t_view && joystick)
++    {
++        touch_forward = Speed(start_y - y);
++    }
++}
++
++static boolean Event(const SDL_Event *ev, const SDL_Rect *view)
++{
++    switch (ev->type)
++    {
++        case SDL_MOUSEBUTTONDOWN:
++            if (ev->button.button == SDL_BUTTON_LEFT)
++            {
++                Press(view, ev->button.x, ev->button.y);
++            }
++            return true;
++
++        case SDL_MOUSEMOTION:
++            if (touching != t_none)
++            {
++                Move(ev->motion.x, ev->motion.y);
++            }
++            return true;
++
++        case SDL_MOUSEBUTTONUP:
++            if (ev->button.button == SDL_BUTTON_LEFT && touching != t_none)
++            {
++                Release(view, ev->button.x, ev->button.y);
++            }
++            return true;
++
++        default:
++            return false;
++    }
++}
++
++// Going to the background, the game pauses with the menu, as it would for
++// the Escape key, and goes quiet; coming back, the music carries on, and the
++// menu's Back goes back to the game.
++
++static void Focus(boolean focused)
++{
++    if (!focused)
++    {
++        ReleaseAll();
++        touching = t_none;
++        pressed = b_none;
++        touch_forward = touch_turn = touch_weapon = 0;
++
++        if (gamestate == GS_LEVEL && !menuactive && !demoplayback && !netgame)
++        {
++            M_StartControlPanel();
++        }
++
++        S_PauseSound();
++        S_SetSfxVolume(0);
++        background = true;
++    }
++    else if (background)
++    {
++        S_ResumeSound();
++        S_SetSfxVolume(sfxVolume * 8);
++        background = false;
++    }
++}
++
++void D_TouchTiccmd(int *forward, short *angleturn, int *next_weapon)
++{
++    if (i_touch == NULL)
++    {
++        return;
++    }
++
++    if (touch_turn > 16384)
++    {
++        touch_turn = 16384;
++    }
++    else if (touch_turn < -16384)
++    {
++        touch_turn = -16384;
++    }
++
++    *angleturn -= touch_turn;
++    touch_turn = 0;
++
++    *forward += touch_forward;
++
++    if (touch_weapon != 0)
++    {
++        *next_weapon = touch_weapon;
++        touch_weapon = 0;
++    }
++}
++
++//
++// Drawing the columns
++//
++
++static void FillRect(SDL_Surface *surface, int x, int y, int w, int h,
++                     int r, int g, int b)
++{
++    SDL_Rect rect;
++
++    rect.x = x;
++    rect.y = y;
++    rect.w = w;
++    rect.h = h;
++    SDL_FillRect(surface, &rect, SDL_MapRGB(surface->format, r, g, b));
++}
++
++// One of the heads-up font's characters, in the game's own colours, each of
++// its pixels scale pixels square.
++
++static void DrawGlyph(SDL_Surface *surface, const byte *playpal,
++                      patch_t *patch, int x, int y, int scale)
++{
++    int col, i, w = SHORT(patch->width);
++    column_t *column;
++    byte *source;
++    const byte *rgb;
++
++    for (col = 0; col < w; col++)
++    {
++        column = (column_t *) ((byte *) patch + LONG(patch->columnofs[col]));
++
++        while (column->topdelta != 0xff)
++        {
++            source = (byte *) column + 3;
++
++            for (i = 0; i < column->length; i++)
++            {
++                rgb = playpal + source[i] * 3;
++                FillRect(surface, x + col * scale,
++                         y + (column->topdelta + i) * scale, scale, scale,
++                         rgb[0], rgb[1], rgb[2]);
++            }
++
++            column = (column_t *) ((byte *) column + column->length + 4);
++        }
++    }
++}
++
++static patch_t *Glyph(char c)
++{
++    if (c < HU_FONTSTART || c > HU_FONTEND)
++    {
++        return NULL;
++    }
++    return hu_font[c - HU_FONTSTART];
++}
++
++static int TextWidth(const char *text)
++{
++    int w = 0;
++    patch_t *patch;
++
++    for (; *text != '\0'; text++)
++    {
++        patch = Glyph(*text);
++        w += patch != NULL ? SHORT(patch->width) : 4;
++    }
++
++    return w;
++}
++
++static void DrawButton(SDL_Surface *surface, const SDL_Rect *area,
++                       button_t button, boolean down)
++{
++    const byte *playpal = W_CacheLumpName(DEH_String("PLAYPAL"), PU_CACHE);
++    const char *text = labels[button];
++    patch_t *patch;
++    int scale, w, h, x, y;
++
++    // Fire in the game's dark red, the rest in grey; lighter while pressed
++    if (down)
++    {
++        FillRect(surface, area->x, area->y, area->w, area->h, 190, 48, 36);
++        FillRect(surface, area->x + 2, area->y + 2, area->w - 4, area->h - 4,
++                 96, 20, 14);
++    }
++    else if (button == b_fire)
++    {
++        FillRect(surface, area->x, area->y, area->w, area->h, 112, 30, 24);
++        FillRect(surface, area->x + 2, area->y + 2, area->w - 4, area->h - 4,
++                 40, 12, 10);
++    }
++    else
++    {
++        FillRect(surface, area->x, area->y, area->w, area->h, 64, 64, 64);
++        FillRect(surface, area->x + 2, area->y + 2, area->w - 4, area->h - 4,
++                 24, 24, 24);
++    }
++
++    // The label, twice the font's size where it fits
++    w = TextWidth(text);
++    h = SHORT(hu_font[0]->height);
++    scale = w * 2 <= area->w - 6 ? 2 : 1;
++    x = area->x + (area->w - w * scale) / 2;
++    y = area->y + (area->h - h * scale) / 2;
++
++    for (; *text != '\0'; text++)
++    {
++        patch = Glyph(*text);
++        if (patch != NULL)
++        {
++            DrawGlyph(surface, playpal, patch, x, y, scale);
++            x += SHORT(patch->width) * scale;
++        }
++        else
++        {
++            x += 4 * scale;
++        }
++    }
++}
++
++static void DrawColumn(SDL_Surface *surface, const SDL_Rect *area,
++                       const place_t *column)
++{
++    SDL_Rect place;
++    int i;
++
++    FillRect(surface, area->x, area->y, area->w, area->h, 0, 0, 0);
++
++    for (i = 0; i < 3; i++)
++    {
++        if (column[i].button == b_none)
++        {
++            continue;
++        }
++
++        place.x = area->x + PAD;
++        place.y = area->y + (column[i].top * area->h) / 6 + PAD;
++        place.w = area->w - PAD * 2;
++        place.h = ((column[i].bottom - column[i].top) * area->h) / 6 - PAD * 2;
++        DrawButton(surface, &place, column[i].button,
++                   column[i].button == pressed);
++    }
++}
++
++static int Draw(SDL_Surface *surface, const SDL_Rect *view, boolean full,
++                SDL_Rect *rects, int max)
++{
++    layout_t layout = CurrentLayout();
++
++    if (!full && layout == drawn_layout && pressed == drawn_pressed)
++    {
++        return 0;
++    }
++
++    drawn_layout = layout;
++    drawn_pressed = pressed;
++
++    // (no room for them, or the heads-up font not loaded yet)
++    if (view->x < MIN_COLUMN || max < 2 || hu_font[0] == NULL)
++    {
++        return 0;
++    }
++
++    rects[0].x = 0;
++    rects[0].y = 0;
++    rects[0].w = view->x;
++    rects[0].h = surface->h;
++    rects[1].x = view->x + view->w;
++    rects[1].y = 0;
++    rects[1].w = surface->w - rects[1].x;
++    rects[1].h = surface->h;
++
++    DrawColumn(surface, &rects[0], layouts[layout][0]);
++    DrawColumn(surface, &rects[1], layouts[layout][1]);
++
++    return 2;
++}
++
++static const touch_t doom_touch =
++{
++    Event,
++    Tic,
++    Focus,
++    Draw,
++};
++
++void D_TouchInit(void)
++{
++    //!
++    // @category video
++    //
++    // OpenFrame: no touch controls, the mouse as it always was.
++    //
++
++    if (!M_ParmExists("-notouch"))
++    {
++        i_touch = &doom_touch;
++    }
++}
+diff --git a/src/doom/d_touch.h b/src/doom/d_touch.h
+new file mode 100644
+index 0000000..622d8ca
+--- /dev/null
++++ b/src/doom/d_touch.h
+@@ -0,0 +1,29 @@
++//
++// Copyright(C) 2026 Andrew Davison
++//
++// This program is free software; you can redistribute it and/or
++// modify it under the terms of the GNU General Public License
++// as published by the Free Software Foundation; either version 2
++// of the License, or (at your option) any later version.
++//
++// This program is distributed in the hope that it will be useful,
++// but WITHOUT ANY WARRANTY; without even the implied warranty of
++// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++// GNU General Public License for more details.
++//
++// DESCRIPTION:
++//    OpenFrame: Doom's touch controls (d_touch.c).
++//
++
++#ifndef __D_TOUCH__
++#define __D_TOUCH__
++
++// Gives the game touch controls (i_touch.h), before I_InitGraphics, unless
++// -notouch is given.
++void D_TouchInit(void);
++
++// The touch controls' part of a tic's command: walking, turning and a change
++// of weapon (G_BuildTiccmd).
++void D_TouchTiccmd(int *forward, short *angleturn, int *next_weapon);
++
++#endif
+diff --git a/src/doom/g_game.c b/src/doom/g_game.c
+index 78bce28..1e3724a 100644
+--- a/src/doom/g_game.c
++++ b/src/doom/g_game.c
+@@ -74,6 +74,7 @@
+ 
+ 
+ #include "g_game.h"
++#include "d_touch.h"
+ 
+ 
+ #define SAVEGAMESIZE	0x2c000
+@@ -496,6 +497,10 @@ void G_BuildTiccmd (ticcmd_t* cmd, int maketic)
+ 	dclicks = 0;                   
+     } 
+ 
++    // OpenFrame: the touch controls' walking, turning and change of weapon
++
++    D_TouchTiccmd(&forward, &cmd->angleturn, &next_weapon);
++
+     // If the previous or next weapon button is pressed, the
+     // next_weapon variable is set to change weapons when
+     // we generate a ticcmd.  Choose a new weapon.
+diff --git a/src/doom/m_menu.c b/src/doom/m_menu.c
+index 71b47cb..ad19f6e 100644
+--- a/src/doom/m_menu.c
++++ b/src/doom/m_menu.c
+@@ -2065,6 +2065,150 @@ void M_Ticker (void)
+ }
+ 
+ 
++//
++// OpenFrame: touch controls (d_touch.c) need to know what the menu's showing, and which key a
++// touch on it means.
++//
++
++touchmenu_t M_TouchState(void)
++{
++    if (saveStringEnter)
++    {
++        return touchmenu_name;
++    }
++    if (messageToPrint)
++    {
++        return messageNeedsInput ? touchmenu_ask : touchmenu_message;
++    }
++    return menuactive ? touchmenu_menu : touchmenu_none;
++}
++
++// A slider's value and its width in steps, as M_DrawThermo is given them.
++
++static boolean TouchSlider(menuitem_t *item, int *value, int *width)
++{
++    if (item->routine == M_SfxVol || item->routine == M_MusicVol)
++    {
++        *value = item->routine == M_SfxVol ? sfxVolume : musicVolume;
++        *width = 16;
++    }
++    else if (item->routine == M_ChangeSensitivity)
++    {
++        *value = mouseSensitivity;
++        *width = 10;
++    }
++    else if (item->routine == M_SizeDisplay)
++    {
++        *value = screenSize;
++        *width = 9;
++    }
++    else
++    {
++        return false;
++    }
++    return true;
++}
++
++// A touch at x,y on the 320x200 screen: the key that does what it means, to be pressed *repeat
++// times, or -1 for none. An item touched is chosen, as Enter would; a slider's name only puts the
++// skull by it, and touching its bar, the row below, moves it to where it was touched.
++
++int M_TouchTap(int x, int y, int *repeat)
++{
++    menuitem_t *item;
++    int i;
++    int value, width, step;
++
++    *repeat = 1;
++
++    if (!menuactive || saveStringEnter)
++    {
++        return -1;
++    }
++
++    if (messageToPrint)
++    {
++        return messageNeedsInput ? -1 : ' ';
++    }
++
++    // Read This!, a page at a time
++    if (currentMenu->numitems == 1)
++    {
++        return key_menu_forward;
++    }
++
++    for (i = 0; i < currentMenu->numitems; i++)
++    {
++        int top = currentMenu->y + i * LINEHEIGHT - 3;
++
++        if (y >= top && y < top + LINEHEIGHT)
++        {
++            break;
++        }
++    }
++
++    if (i >= currentMenu->numitems)
++    {
++        return -1;
++    }
++
++    item = &currentMenu->menuitems[i];
++
++    if (item->status == -1 && i > 0 && currentMenu->menuitems[i - 1].status == 2)
++    {
++        itemOn = i - 1;
++
++        if (!TouchSlider(&currentMenu->menuitems[itemOn], &value, &width))
++        {
++            return x < SCREENWIDTH / 2 ? key_menu_left : key_menu_right;
++        }
++
++        step = (x - (currentMenu->x + 8)) / 8;
++        step = step < 0 ? 0 : step >= width ? width - 1 : step;
++
++        if (step == value)
++        {
++            return -1;
++        }
++
++        *repeat = abs(step - value);
++        return step > value ? key_menu_right : key_menu_left;
++    }
++
++    if (item->status <= 0)
++    {
++        return -1;
++    }
++
++    itemOn = i;
++
++    if (item->status == 2)
++    {
++        return -1;
++    }
++
++    // There's no keyboard to type a saved game's name, so it's given one, as when saving with a
++    // joypad, which Save (d_touch.c) then keeps, as Enter would.
++    if (currentMenu == &SaveDef)
++    {
++        joypadSave = true;
++    }
++
++    return key_menu_forward;
++}
++
++// Back a menu, or out of the menus from the first.
++
++int M_TouchBackKey(void)
++{
++    if (saveStringEnter)
++    {
++        return KEY_ESCAPE;
++    }
++
++    return currentMenu->prevMenu != NULL ? key_menu_back : key_menu_activate;
++}
++
+ //
+ // M_Init
+ //
+diff --git a/src/doom/m_menu.h b/src/doom/m_menu.h
+index 2c7867f..d34dead 100644
+--- a/src/doom/m_menu.h
++++ b/src/doom/m_menu.h
+@@ -56,6 +56,21 @@ extern int detailLevel;
+ extern int screenblocks;
+ 
+ extern boolean inhelpscreens;
++
++// OpenFrame: what the menu wants of touch controls (d_touch.c)
++
++typedef enum
++{
++    touchmenu_none,     // no menu
++    touchmenu_menu,     // a menu, whose items are touched
++    touchmenu_ask,      // a question, yes or no
++    touchmenu_message,  // a message, which any touch puts away
++    touchmenu_name      // a saved game's name being typed
++} touchmenu_t;
++
++touchmenu_t M_TouchState(void);
++int M_TouchTap(int x, int y, int *repeat);
++int M_TouchBackKey(void);
+ extern int showMessages;
+ 
+ 
+diff --git a/src/i_sdlsound.c b/src/i_sdlsound.c
+index 18a51a0..3042d96 100644
+--- a/src/i_sdlsound.c
++++ b/src/i_sdlsound.c
+@@ -632,7 +632,10 @@ static boolean ExpandSoundData_SDL(sfxinfo_t *sfxinfo,
+ 
+     // If we can, use the standard / optimized SDL conversion routines.
+ 
+-    if (samplerate <= mixer_freq
++    // OpenFrame: not SDL's conversion, whose resampler takes 7 seconds over Doom's sounds on an
++    // OpenFrame's Atom, as the game starts, but the simple expansion below, as the sounds were
++    // played by the cards of the time: each sample held, then smoothed.
++    if (0 && samplerate <= mixer_freq
+      && ConvertibleRatio(samplerate, mixer_freq)
+      && SDL_BuildAudioCVT(&convertor,
+                           AUDIO_U8, 1, samplerate,
+diff --git a/src/i_timer.c b/src/i_timer.c
+index 4ec6fb0..f982512 100644
+--- a/src/i_timer.c
++++ b/src/i_timer.c
+@@ -58,6 +58,16 @@ int I_GetTimeMS(void)
+     return ticks - basetime;
+ }
+ 
++// OpenFrame: the milliseconds until the next tic begins
++
++int I_MsUntilNextTic(void)
++{
++    int now = I_GetTimeMS();
++    int next = ((now * TICRATE) / 1000 + 1) * 1000;
++
++    return (next + TICRATE - 1) / TICRATE - now;
++}
++
+ // Sleep for a specified number of ms
+ 
+ void I_Sleep(int ms)
+diff --git a/src/i_timer.h b/src/i_timer.h
+index 9b3dbb8..33cecec 100644
+--- a/src/i_timer.h
++++ b/src/i_timer.h
+@@ -32,6 +32,9 @@ int I_GetTimeMS (void);
+ // Pause for a specified number of ms
+ void I_Sleep(int ms);
+ 
++// OpenFrame: the milliseconds until the next tic begins
++int I_MsUntilNextTic(void);
++
+ // Initialize timer
+ void I_InitTimer(void);
+ 
+diff --git a/src/i_touch.h b/src/i_touch.h
+new file mode 100644
+index 0000000..f73899f
+--- /dev/null
++++ b/src/i_touch.h
+@@ -0,0 +1,50 @@
++//
++// Copyright(C) 2026 Andrew Davison
++//
++// This program is free software; you can redistribute it and/or
++// modify it under the terms of the GNU General Public License
++// as published by the Free Software Foundation; either version 2
++// of the License, or (at your option) any later version.
++//
++// This program is distributed in the hope that it will be useful,
++// but WITHOUT ANY WARRANTY; without even the implied warranty of
++// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++// GNU General Public License for more details.
++//
++// DESCRIPTION:
++//    OpenFrame: touch controls, for a touchscreen and no keyboard. A game
++//    that has them sets i_touch before I_InitGraphics (Doom's are in
++//    doom/d_touch.c), and the pointer is theirs from then on; without them,
++//    the mouse works as it always has.
++//
++
++#ifndef __I_TOUCH__
++#define __I_TOUCH__
++
++#include "SDL.h"
++#include "doomtype.h"
++
++typedef struct
++{
++    // A pointer event (the touchscreen's, on an OpenFrame), in the window's
++    // coordinates, given where the game's picture is in the window. True if
++    // it was taken.
++    boolean (*Event)(const SDL_Event *ev, const SDL_Rect *view);
++
++    // Once a tic, after the tic's events have been read.
++    void (*Tic)(void);
++
++    // The window losing the focus, or gaining it again (on an OpenFrame, the
++    // game going to the background, or coming back).
++    void (*Focus)(boolean focused);
++
++    // Draws whatever's changed outside the picture into the window's
++    // surface (32 bits a pixel, locked), or all of it if full, and says
++    // where, in at most max rectangles, returning how many.
++    int (*Draw)(SDL_Surface *surface, const SDL_Rect *view, boolean full,
++                SDL_Rect *rects, int max);
++} touch_t;
++
++extern const touch_t *i_touch;
++
++#endif
+diff --git a/src/i_video.c b/src/i_video.c
+index 6ff3b80..478c9c3 100644
+--- a/src/i_video.c
++++ b/src/i_video.c
+@@ -38,6 +38,7 @@
+ #include "i_joystick.h"
+ #include "i_system.h"
+ #include "i_timer.h"
++#include "i_touch.h"
+ #include "i_video.h"
+ #include "m_argv.h"
+ #include "m_config.h"
+@@ -70,6 +71,23 @@ static SDL_Surface *argbbuffer = NULL;
+ static SDL_Texture *texture = NULL;
+ static SDL_Texture *texture_upscaled = NULL;
+ 
++// OpenFrame: the picture goes straight into the window's surface instead, a
++// palette lookup and a scale in one pass, and only the part of the window that
++// changed goes to the X server. SDL's software renderer took three passes over
++// the picture and sent the whole window every frame, which on an OpenFrame's
++// Atom meant as much again for Xwayland and the compositor.
++
++static boolean direct = true;
++static uint32_t direct_palette[256];
++static boolean direct_redraw = true; // the whole window, next frame
++static SDL_Rect direct_view;         // where the picture goes in the window
++static int direct_w, direct_h;       // the window's size, as last set up
++static int *direct_xmap = NULL;      // each of the picture's columns' source
++
++// OpenFrame: touch controls, if the game has them (i_touch.h)
++
++const touch_t *i_touch = NULL;
++
+ static SDL_Rect blit_rect = {
+     0,
+     0,
+@@ -148,7 +166,8 @@ int force_software_renderer = false;
+ // Time to wait for the screen to settle on startup before starting the
+ // game (ms)
+ 
+-static int startup_delay = 1000;
++// (OpenFrame: none, as there's no mode to change)
++static int startup_delay = 0;
+ 
+ // Grab the mouse? (int type for config code). nograbmouse_override allows
+ // this to be temporarily disabled via the command line.
+@@ -213,6 +232,11 @@ static boolean MouseShouldBeGrabbed()
+     if (screensaver_mode)
+         return false;
+ 
++    // OpenFrame: nor when it's a touchscreen, whose touches go where they land
++
++    if (i_touch != NULL)
++        return false;
++
+     // if the window doesn't have focus, never grab it
+ 
+     if (!window_focused)
+@@ -332,6 +356,7 @@ static void HandleWindowEvent(SDL_WindowEvent *event)
+ #endif
+         case SDL_WINDOWEVENT_EXPOSED:
+             palette_to_set = true;
++            direct_redraw = true;
+             break;
+ 
+         case SDL_WINDOWEVENT_RESIZED:
+@@ -358,10 +383,24 @@ static void HandleWindowEvent(SDL_WindowEvent *event)
+ 
+         case SDL_WINDOWEVENT_FOCUS_GAINED:
+             window_focused = true;
++            // OpenFrame: back from the background, drawn again
++            if (i_touch != NULL)
++            {
++                screenvisible = true;
++                direct_redraw = true;
++                i_touch->Focus(true);
++            }
+             break;
+ 
+         case SDL_WINDOWEVENT_FOCUS_LOST:
+             window_focused = false;
++            // OpenFrame: in the background, where nobody sees it, it isn't
++            // drawn, so it takes next to nothing of the Atom
++            if (i_touch != NULL)
++            {
++                screenvisible = false;
++                i_touch->Focus(false);
++            }
+             break;
+ 
+         // We want to save the user's preferred monitor to use for running the
+@@ -428,6 +467,16 @@ void I_GetEvent(void)
+ 
+     while (SDL_PollEvent(&sdlevent))
+     {
++        // OpenFrame: the pointer is the touch controls', if there are any
++        if (i_touch != NULL
++         && (sdlevent.type == SDL_MOUSEBUTTONDOWN
++          || sdlevent.type == SDL_MOUSEBUTTONUP
++          || sdlevent.type == SDL_MOUSEMOTION)
++         && i_touch->Event(&sdlevent, &direct_view))
++        {
++            continue;
++        }
++
+         switch (sdlevent.type)
+         {
+             case SDL_KEYDOWN:
+@@ -452,7 +501,9 @@ void I_GetEvent(void)
+                 break;
+ 
+             case SDL_QUIT:
+-                if (screensaver_mode)
++                // OpenFrame: closed from the interface, which ends the app
++                // a moment later, so at once, saving the settings
++                if (screensaver_mode || i_touch != NULL)
+                 {
+                     I_Quit();
+                 }
+@@ -489,7 +540,11 @@ void I_StartTic (void)
+ 
+     I_GetEvent();
+ 
+-    if (usemouse && !nomouse && window_focused)
++    if (i_touch != NULL)
++    {
++        i_touch->Tic();
++    }
++    else if (usemouse && !nomouse && window_focused)
+     {
+         I_ReadMouse();
+     }
+@@ -622,6 +677,11 @@ static void CreateUpscaledTexture(boolean force)
+ 
+     SDL_Texture *new_texture, *old_texture;
+ 
++    if (direct)
++    {
++        return;
++    }
++
+     // Get the size of the renderer output. The units this gives us will be
+     // real world pixels, which are not necessarily equivalent to the screen's
+     // window size (because of highdpi).
+@@ -698,6 +758,140 @@ static void CreateUpscaledTexture(boolean force)
+     }
+ }
+ 
++// OpenFrame: where the picture goes in a window this size, at the aspect ratio
++// chosen, and which of the 320 columns each of its columns comes from.
++
++static void DirectLayout(SDL_Surface *surface)
++{
++    int w = surface->w, h = surface->h;
++    int vw, vh, x;
++
++    vw = (h * SCREENWIDTH) / actualheight;
++    vh = h;
++    if (vw > w)
++    {
++        vw = w;
++        vh = (w * actualheight) / SCREENWIDTH;
++    }
++
++    direct_view.x = (w - vw) / 2;
++    direct_view.y = (h - vh) / 2;
++    direct_view.w = vw;
++    direct_view.h = vh;
++    direct_w = w;
++    direct_h = h;
++
++    free(direct_xmap);
++    direct_xmap = malloc(vw * sizeof(*direct_xmap));
++    for (x = 0; x < vw; x++)
++    {
++        direct_xmap[x] = (x * SCREENWIDTH) / vw;
++    }
++
++    direct_redraw = true;
++}
++
++static void DirectBlit(void)
++{
++    SDL_Surface *surface;
++    SDL_Rect rects[6];
++    uint32_t *row, *prev = NULL;
++    const byte *src;
++    int i, x, y, sy, prev_sy = -1, n;
++
++    surface = SDL_GetWindowSurface(screen);
++    if (surface == NULL)
++    {
++        return;
++    }
++    if (surface->format->BytesPerPixel != 4)
++    {
++        I_Error("DirectBlit: a window of %d bits a pixel, not 32",
++                surface->format->BitsPerPixel);
++    }
++    if (surface->w != direct_w || surface->h != direct_h)
++    {
++        DirectLayout(surface);
++    }
++
++    if (palette_to_set)
++    {
++        for (i = 0; i < 256; i++)
++        {
++            direct_palette[i] = SDL_MapRGB(surface->format, palette[i].r,
++                                           palette[i].g, palette[i].b);
++        }
++        palette_to_set = false;
++    }
++
++    if (SDL_MUSTLOCK(surface))
++    {
++        SDL_LockSurface(surface);
++    }
++
++    if (direct_redraw)
++    {
++        SDL_FillRect(surface, NULL, SDL_MapRGB(surface->format, 0, 0, 0));
++    }
++
++    // Each row from its source row, or a copy of the row above when they have
++    // the same one (the picture's 200 rows make 480).
++    for (y = 0; y < direct_view.h; y++)
++    {
++        row = (uint32_t *) ((byte *) surface->pixels
++                            + (direct_view.y + y) * surface->pitch)
++            + direct_view.x;
++        sy = (y * SCREENHEIGHT) / direct_view.h;
++
++        if (sy == prev_sy)
++        {
++            memcpy(row, prev, direct_view.w * sizeof(*row));
++            continue;
++        }
++
++        src = I_VideoBuffer + sy * SCREENWIDTH;
++        if (direct_view.w == SCREENWIDTH * 2)
++        {
++            for (x = 0; x < SCREENWIDTH; x++)
++            {
++                row[x * 2] = row[x * 2 + 1] = direct_palette[src[x]];
++            }
++        }
++        else
++        {
++            for (x = 0; x < direct_view.w; x++)
++            {
++                row[x] = direct_palette[src[direct_xmap[x]]];
++            }
++        }
++        prev = row;
++        prev_sy = sy;
++    }
++
++    n = 0;
++    rects[n++] = direct_view;
++    if (i_touch != NULL)
++    {
++        n += i_touch->Draw(surface, &direct_view, direct_redraw,
++                           rects + n, arrlen(rects) - n);
++    }
++
++    if (SDL_MUSTLOCK(surface))
++    {
++        SDL_UnlockSurface(surface);
++    }
++
++    if (direct_redraw)
++    {
++        SDL_UpdateWindowSurface(screen);
++    }
++    else
++    {
++        SDL_UpdateWindowSurfaceRects(screen, rects, n);
++    }
++    direct_redraw = false;
++}
++
+ //
+ // I_FinishUpdate
+ //
+@@ -713,6 +907,13 @@ void I_FinishUpdate (void)
+     if (noblit)
+         return;
+ 
++    // OpenFrame: in the direct path, a new size needs nothing but a new layout
++    if (direct && need_resize)
++    {
++        need_resize = false;
++        direct_redraw = true;
++    }
++
+     if (need_resize)
+     {
+         if (SDL_GetTicks() > last_resize_time + RESIZE_DELAY)
+@@ -769,6 +970,13 @@ void I_FinishUpdate (void)
+     // Draw disk icon before blit, if necessary.
+     V_DrawDiskIcon();
+ 
++    if (direct)
++    {
++        DirectBlit();
++        V_RestoreDiskBackground();
++        return;
++    }
++
+     if (palette_to_set)
+     {
+         SDL_SetPaletteColors(screenbuffer->format->palette, palette, 0, 256);
+@@ -1266,6 +1474,27 @@ static void SetVideoMode(void)
+         I_InitWindowIcon();
+     }
+ 
++    // OpenFrame: in the direct path, the picture goes into the window's own
++    // surface (DirectBlit), so there's no renderer, only the 8-bit buffer
++    // the game draws in.
++    if (direct)
++    {
++        if (screenbuffer == NULL)
++        {
++            screenbuffer = SDL_CreateRGBSurface(0, SCREENWIDTH, SCREENHEIGHT,
++                                                8, 0, 0, 0, 0);
++            SDL_FillRect(screenbuffer, NULL, 0);
++        }
++        if (i_touch != NULL)
++        {
++            SDL_ShowCursor(SDL_DISABLE);
++        }
++        direct_w = direct_h = 0;
++        direct_redraw = true;
++        palette_to_set = true;
++        return;
++    }
++
+     // The SDL_RENDERER_TARGETTEXTURE flag is required to render the
+     // intermediate texture into the upscaled texture.
+     renderer_flags = SDL_RENDERER_TARGETTEXTURE;
