@@ -1,14 +1,16 @@
 Chocolate Doom 3.1.1 for the OpenFrame: touch controls, and the work an OpenFrame 1's Atom Z520 can't spare. The new files are under the GNU GPL, version 2 or later, as Chocolate Doom is.
 
 - Touch controls (src/doom/d_touch.c, through src/i_touch.h): buttons in the columns either side of the picture, a drag on it to walk and turn, a tap for Use, and menus chosen by touch (src/doom/m_menu.c), with walking and turning put into each tic's command (src/doom/g_game.c).
-- In the background (the window losing the focus), the game pauses with its menu and goes quiet, and isn't drawn.
+- In the background (the window losing the focus), the game pauses with its menu and goes quiet, and nothing more happens till it's back (no demos, no new songs), with its clock stopped meanwhile (src/i_video.c, src/i_timer.c).
+- Its clocks in 64 bits, as 32 overflowed after 17 hours and 34 hours, and the game stopped (src/d_loop.c, src/i_timer.c).
+- A saved game named for its level when saved by touch, over a used slot too, as there's no keyboard to name it.
 - The picture goes straight into the window's surface, a palette lookup and a scale in one pass, and only what's changed goes to the X server, rather than through SDL's software renderer, which took three passes and sent the whole window every frame (src/i_video.c).
 - The OPL emulator skips slots that are silent, and the whole chip when it would only make silence or the music's paused (opl/), which more than halves the music's cost.
 - Sound effects expanded simply, as the cards of the time played them, rather than by SDL's resampler, which took 7 seconds at every start (src/i_sdlsound.c); no second's delay at the start, and no ENDOOM at the end.
 - Alone, the game sleeps until the next tic rather than waking every millisecond (src/d_loop.c).
 
 diff --git a/opl/opl3.c b/opl/opl3.c
-index f5bca4c..2a676e2 100644
+index f5bca4c..b48335a 100644
 --- a/opl/opl3.c
 +++ b/opl/opl3.c
 @@ -1043,6 +1043,37 @@ static Bit16s OPL3_ClipSample(Bit32s sample)
@@ -101,8 +103,8 @@ index f5bca4c..2a676e2 100644
  }
  
 +// OpenFrame: every slot silent (OPL3_SlotProcess) and nothing waiting to be
-+// written to the chip, so it would only make silence: between songs, with the
-+// music turned down, or paused (opl_sdl.c, FillBuffer).
++// written to the chip, so it would only make silence: between songs, say, or
++// once a paused song's notes have rung out (opl_sdl.c, FillBuffer).
 +
 +int OPL3_Silent(opl3_chip *chip)
 +{
@@ -184,10 +186,34 @@ index 2517de1..d7f05f5 100644
      // (to avoid overflows etc.)
      OPL3_GenerateStream(&opl_chip, (Bit16s *) mix_buffer, nsamples);
 diff --git a/src/d_loop.c b/src/d_loop.c
-index b963054..234097a 100644
+index b963054..46cbd31 100644
 --- a/src/d_loop.c
 +++ b/src/d_loop.c
-@@ -753,7 +753,11 @@ void TryRunTics (void)
+@@ -122,9 +122,10 @@ static int player_class;
+ 
+ static int GetAdjustedTime(void)
+ {
+-    int time_ms;
++    int64_t time_ms;
+ 
+-    time_ms = I_GetTimeMS();
++    // (OpenFrame: unsigned, as SDL's milliseconds are, to 49 days)
++    time_ms = (uint32_t) I_GetTimeMS();
+ 
+     if (new_sync)
+     {
+@@ -134,7 +135,9 @@ static int GetAdjustedTime(void)
+         time_ms += (offsetms / FRACUNIT);
+     }
+ 
+-    return (time_ms * TICRATE) / 1000;
++    // (OpenFrame: in 64 bits, as 32 overflowed after 17 hours, and the game
++    // stopped)
++    return (int) ((time_ms * TICRATE) / 1000);
+ }
+ 
+ static boolean BuildNewTic(void)
+@@ -753,7 +756,11 @@ void TryRunTics (void)
                  return;
              }
  
@@ -255,10 +281,10 @@ index 014e487..be45b4e 100644
      EnableLoadingDisk();
 diff --git a/src/doom/d_touch.c b/src/doom/d_touch.c
 new file mode 100644
-index 0000000..276d0b1
+index 0000000..c5b27a5
 --- /dev/null
 +++ b/src/doom/d_touch.c
-@@ -0,0 +1,828 @@
+@@ -0,0 +1,832 @@
 +//
 +// Copyright(C) 2026 Andrew Davison
 +//
@@ -830,8 +856,9 @@ index 0000000..276d0b1
 +}
 +
 +// Going to the background, the game pauses with the menu, as it would for
-+// the Escape key, and goes quiet; coming back, the music carries on, and the
-+// menu's Back goes back to the game.
++// the Escape key, and goes quiet (and then nothing happens till it's back:
++// i_video.c); coming back, the music carries on, unless it was paused with
++// the Pause key, and the menu's Back goes back to the game.
 +
 +static void Focus(boolean focused)
 +{
@@ -853,7 +880,10 @@ index 0000000..276d0b1
 +    }
 +    else if (background)
 +    {
-+        S_ResumeSound();
++        if (!paused)
++        {
++            S_ResumeSound();
++        }
 +        S_SetSfxVolume(sfxVolume * 8);
 +        background = false;
 +    }
@@ -1146,10 +1176,32 @@ index 78bce28..1e3724a 100644
      // next_weapon variable is set to change weapons when
      // we generate a ticcmd.  Choose a new weapon.
 diff --git a/src/doom/m_menu.c b/src/doom/m_menu.c
-index 71b47cb..ad19f6e 100644
+index 71b47cb..8a9ae4e 100644
 --- a/src/doom/m_menu.c
 +++ b/src/doom/m_menu.c
-@@ -2065,6 +2065,150 @@ void M_Ticker (void)
+@@ -110,6 +110,7 @@ int			saveStringEnter;
+ int             	saveSlot;	// which slot to save in
+ int			saveCharIndex;	// which char we're editing
+ static boolean          joypadSave = false; // was the save action initiated by joypad?
++static boolean          touchSave = false;  // OpenFrame: or by a touch (M_TouchTap)
+ // old save description before edit
+ char			saveOldString[SAVESTRINGSIZE];  
+ 
+@@ -681,6 +682,13 @@ void M_SaveSelect(int choice)
+             SetDefaultSaveName(choice);
+         }
+     }
++    // OpenFrame: chosen by a touch, a slot is named afresh, used or not, as
++    // there's no keyboard to rename it with
++    if (touchSave)
++    {
++        SetDefaultSaveName(choice);
++        touchSave = false;
++    }
+     saveCharIndex = strlen(savegamestrings[choice]);
+ }
+ 
+@@ -2065,6 +2073,148 @@ void M_Ticker (void)
  }
  
  
@@ -1276,11 +1328,9 @@ index 71b47cb..ad19f6e 100644
 +    }
 +
 +    // There's no keyboard to type a saved game's name, so it's given one, as when saving with a
-+    // joypad, which Save (d_touch.c) then keeps, as Enter would.
-+    if (currentMenu == &SaveDef)
-+    {
-+        joypadSave = true;
-+    }
++    // joypad (and over a used slot too, M_SaveSelect), which Save (d_touch.c) then keeps, as
++    // Enter would.
++    touchSave = currentMenu == &SaveDef;
 +
 +    return key_menu_forward;
 +}
@@ -1343,36 +1393,62 @@ index 18a51a0..3042d96 100644
       && SDL_BuildAudioCVT(&convertor,
                            AUDIO_U8, 1, samplerate,
 diff --git a/src/i_timer.c b/src/i_timer.c
-index 4ec6fb0..f982512 100644
+index 4ec6fb0..49b9554 100644
 --- a/src/i_timer.c
 +++ b/src/i_timer.c
-@@ -58,6 +58,16 @@ int I_GetTimeMS(void)
+@@ -39,7 +39,8 @@ int  I_GetTime (void)
+ 
+     ticks -= basetime;
+ 
+-    return (ticks * TICRATE) / 1000;    
++    // (OpenFrame: in 64 bits, as 32 overflowed after 34 hours, and the game stopped)
++    return (int) (((uint64_t) ticks * TICRATE) / 1000);
+ }
+ 
+ //
+@@ -58,6 +59,29 @@ int I_GetTimeMS(void)
      return ticks - basetime;
  }
  
-+// OpenFrame: the milliseconds until the next tic begins
++// OpenFrame: the milliseconds until the next tic begins (1 to 29), in 64 bits,
++// as 32 overflowed after 17 hours, which made it weeks
 +
 +int I_MsUntilNextTic(void)
 +{
-+    int now = I_GetTimeMS();
-+    int next = ((now * TICRATE) / 1000 + 1) * 1000;
++    int64_t now = (uint32_t) I_GetTimeMS();
++    int64_t next = ((now * TICRATE) / 1000 + 1) * 1000;
++    int64_t ms = (next + TICRATE - 1) / TICRATE - now;
 +
-+    return (next + TICRATE - 1) / TICRATE - now;
++    return ms < 1 ? 1 : ms > 29 ? 29 : (int) ms;
++}
++
++// OpenFrame: the game's clock put back by ms, the time it spent stopped, so
++// it carries on as if none had gone by (in the background, i_video.c)
++
++void I_SkipTime(int ms)
++{
++    if (basetime == 0)
++        basetime = SDL_GetTicks();
++
++    basetime += ms;
 +}
 +
  // Sleep for a specified number of ms
  
  void I_Sleep(int ms)
 diff --git a/src/i_timer.h b/src/i_timer.h
-index 9b3dbb8..33cecec 100644
+index 9b3dbb8..0f93e80 100644
 --- a/src/i_timer.h
 +++ b/src/i_timer.h
-@@ -32,6 +32,9 @@ int I_GetTimeMS (void);
+@@ -32,6 +32,12 @@ int I_GetTimeMS (void);
  // Pause for a specified number of ms
  void I_Sleep(int ms);
  
 +// OpenFrame: the milliseconds until the next tic begins
 +int I_MsUntilNextTic(void);
++
++// OpenFrame: the game's clock put back by ms, as if they hadn't gone by
++void I_SkipTime(int ms);
 +
  // Initialize timer
  void I_InitTimer(void);
@@ -1434,7 +1510,7 @@ index 0000000..f73899f
 +
 +#endif
 diff --git a/src/i_video.c b/src/i_video.c
-index 6ff3b80..478c9c3 100644
+index 6ff3b80..26958b6 100644
 --- a/src/i_video.c
 +++ b/src/i_video.c
 @@ -38,6 +38,7 @@
@@ -1552,11 +1628,27 @@ index 6ff3b80..478c9c3 100644
                  {
                      I_Quit();
                  }
-@@ -489,7 +540,11 @@ void I_StartTic (void)
+@@ -489,7 +540,27 @@ void I_StartTic (void)
  
      I_GetEvent();
  
 -    if (usemouse && !nomouse && window_focused)
++    // OpenFrame: in the background, nothing more happens till it's brought
++    // back (no demos playing, no songs starting), waiting with next to no CPU,
++    // and the game's clock is stopped meanwhile, so it has no time to catch up
++    if (i_touch != NULL && !window_focused)
++    {
++        Uint32 away = SDL_GetTicks();
++
++        while (!window_focused)
++        {
++            SDL_WaitEventTimeout(NULL, 1000);
++            I_GetEvent();
++        }
++
++        I_SkipTime(SDL_GetTicks() - away);
++    }
++
 +    if (i_touch != NULL)
 +    {
 +        i_touch->Tic();
@@ -1565,7 +1657,7 @@ index 6ff3b80..478c9c3 100644
      {
          I_ReadMouse();
      }
-@@ -622,6 +677,11 @@ static void CreateUpscaledTexture(boolean force)
+@@ -622,6 +693,11 @@ static void CreateUpscaledTexture(boolean force)
  
      SDL_Texture *new_texture, *old_texture;
  
@@ -1577,7 +1669,7 @@ index 6ff3b80..478c9c3 100644
      // Get the size of the renderer output. The units this gives us will be
      // real world pixels, which are not necessarily equivalent to the screen's
      // window size (because of highdpi).
-@@ -698,6 +758,140 @@ static void CreateUpscaledTexture(boolean force)
+@@ -698,6 +774,140 @@ static void CreateUpscaledTexture(boolean force)
      }
  }
  
@@ -1718,7 +1810,7 @@ index 6ff3b80..478c9c3 100644
  //
  // I_FinishUpdate
  //
-@@ -713,6 +907,13 @@ void I_FinishUpdate (void)
+@@ -713,6 +923,13 @@ void I_FinishUpdate (void)
      if (noblit)
          return;
  
@@ -1732,7 +1824,7 @@ index 6ff3b80..478c9c3 100644
      if (need_resize)
      {
          if (SDL_GetTicks() > last_resize_time + RESIZE_DELAY)
-@@ -769,6 +970,13 @@ void I_FinishUpdate (void)
+@@ -769,6 +986,13 @@ void I_FinishUpdate (void)
      // Draw disk icon before blit, if necessary.
      V_DrawDiskIcon();
  
@@ -1746,7 +1838,7 @@ index 6ff3b80..478c9c3 100644
      if (palette_to_set)
      {
          SDL_SetPaletteColors(screenbuffer->format->palette, palette, 0, 256);
-@@ -1266,6 +1474,27 @@ static void SetVideoMode(void)
+@@ -1266,6 +1490,27 @@ static void SetVideoMode(void)
          I_InitWindowIcon();
      }
  

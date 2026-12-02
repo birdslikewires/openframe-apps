@@ -26,10 +26,10 @@ cmake -S chocolate-doom -B doom -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-mtun
 cmake --build doom -j"$(nproc)" --target chocolate-doom >> doom.log 2>&1 || { tail -40 doom.log; exit 1; }
 [ "$(readelf -d doom/src/chocolate-doom | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p' | sort | paste -sd' ')" = "libSDL2-2.0.so.0 libc.so.6" ] || { echo "chocolate-doom links against more than SDL2 and libc:"; readelf -d doom/src/chocolate-doom | grep NEEDED; exit 1; }
 
-# It plays: the first demo, all the way through, drawn as on an OpenFrame (with its touch controls, into a window's surface), here through SDL's dummy drivers, against Debian's SDL2.
+# It plays: the first demo, all the way through, as on an OpenFrame, in a window the panel's shape (so with its touch controls' buttons either side of the picture, and drawn into the window's surface), with its sound effects and music (the OPL emulator), here through SDL's dummy drivers, against Debian's SDL2.
 mkdir home
-HOME="$PWD/home" SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy doom/src/chocolate-doom -iwad freedoom-$FREEDOOM/freedoom1.wad -timedemo demo1 -nosound > demo.log 2>&1 || true
-grep -q '^timed [0-9]* gametics in [0-9]* realtics' demo.log || { tail -20 demo.log; echo "it didn't play the first demo through"; exit 1; }
+HOME="$PWD/home" SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy doom/src/chocolate-doom -iwad freedoom-$FREEDOOM/freedoom1.wad -timedemo demo1 -window -geometry 800x480 > demo.log 2>&1 || true
+grep -q 'timed [0-9]* gametics in [0-9]* realtics' demo.log || { tail -20 demo.log; echo "it didn't play the first demo through"; exit 1; }
 
 install -D -m 755 -s doom/src/chocolate-doom "$DESTDIR$APPDIR/chocolate-doom"
 install -D -m 644 freedoom-$FREEDOOM/freedoom1.wad "$DESTDIR$SHAREDIR/freedoom1.wad"
@@ -37,7 +37,7 @@ install -D -m 644 freedoom-$FREEDOOM/freedoom1.wad "$DESTDIR$SHAREDIR/freedoom1.
 # Who wrote what, and their licences, with the recipe's own
 {
 	cat "$RECIPE/copyright"
-	printf '\nFiles: chocolate-doom\nCopyright: 1993-1996 Id Software, Inc.\n 2005-2025 Simon Howard and the Chocolate Doom contributors\n 2013-2018 Alexey Khokholov (Nuke.YKT), the OPL emulator\n 2026 Andrew Davison, openframe.patch\nLicense: GPL-2.0-or-later\nComment: Chocolate Doom %s, with SDL2_mixer %s built into it (Copyright 1997-2025 Sam Lantinga, under the Zlib licence, below).\n' "$CHOCOLATE" "$MIXER"
+	printf '\nFiles: chocolate-doom\nCopyright: 1993-1996 Id Software, Inc.\n 1993-2008 Raven Software\n 2005-2025 Simon Howard and the Chocolate Doom contributors\n 2013-2018 Alexey Khokholov (Nuke.YKT), the OPL emulator\n 2006 Ben Ryves, mus2mid\n 1998-2001 Free Software Foundation, Inc., SHA-1\n 2002 Brian Gladman, AES (by way of Linux, under the GPL, as its notice allows)\n 2026 Andrew Davison, openframe.patch\nLicense: GPL-2.0-or-later\nComment: Chocolate Doom %s, with SDL2_mixer %s built into it (Copyright 1997-2025 Sam Lantinga, under the Zlib licence, below).\n' "$CHOCOLATE" "$MIXER"
 	printf '\nLicense: Zlib\n'; sed 's/^/ /; s/^ $/ ./' SDL2_mixer-$MIXER/LICENSE.txt
 	printf '\nFiles: freedoom1.wad\nCopyright: 2001-2024 Contributors to the Freedoom project\nLicense: BSD-3-Clause\n'; sed 's/^\xef\xbb\xbf//; s/^/ /; s/^ $/ ./' freedoom-$FREEDOOM/COPYING.txt
 	printf '\nLicense: GPL-2.0-or-later\n On Debian systems, the full text of the GNU General Public License version 2 is in /usr/share/common-licenses/GPL-2.\n'
@@ -45,5 +45,5 @@ install -D -m 644 freedoom-$FREEDOOM/freedoom1.wad "$DESTDIR$SHAREDIR/freedoom1.
 install -m 644 freedoom-$FREEDOOM/CREDITS.txt "$DESTDIR$DOCDIR/freedoom-credits.txt"
 install -m 644 freedoom-$FREEDOOM/CREDITS-MUSIC.txt "$DESTDIR$DOCDIR/freedoom-credits-music.txt"
 
-# Chocolate Doom is under the GPL, so its source goes with it, with the patch that makes it this one
-cp chocolate-doom-$CHOCOLATE.tar.gz "$RECIPE/openframe.patch" "$SOURCES/"
+# Chocolate Doom is under the GPL, so its source goes with it, all of it that's built into the game: its release, the patch that makes it this one, SDL2_mixer's release, and this, which builds them
+cp chocolate-doom-$CHOCOLATE.tar.gz SDL2_mixer-$MIXER.tar.gz "$RECIPE/openframe.patch" "$RECIPE/build.sh" "$SOURCES/"
