@@ -66,7 +66,7 @@ if [ -f "$RECIPE/depends.txt" ]; then
 	deps="${deps:+$deps${more:+, }}$more"
 fi
 
-# What the Shop shows comes from shop.txt (key=value lines, a blank line, then the description, a line to each paragraph) and the manifest's name, icon, colour, kind and what it may reach.
+# What the Shop shows comes from shop.txt (key=value lines, a blank line, then the description, a line to each paragraph, and the category it's listed in, if any) and the manifest's name, icon, colour, kind and what it may reach.
 field() { sed -n "s/^$1=//p" "$2" | tail -1 | sed 's/[[:space:]]*$//'; }
 summary=$(field summary "$RECIPE/shop.txt")
 [ -n "$summary" ] || { echo "$ID: shop.txt has no summary="; exit 1; }
@@ -92,6 +92,7 @@ size=$(du -sk --apparent-size "$DESTDIR" | cut -f1)
 	[ -z "$description" ] || echo "$description"
 	echo "X-Sprite-Name: $(field name "$RECIPE/app.txt")"
 	echo "X-Sprite-Kind: $(k=$(field kind "$RECIPE/app.txt"); echo "${k:-app}")"
+	v=$(field category "$RECIPE/shop.txt"); [ -z "$v" ] || echo "X-Sprite-Category: $v"
 	v=$(field icon "$RECIPE/app.txt"); [ -z "$v" ] || echo "X-Sprite-Icon: $v"
 	v=$(field color "$RECIPE/app.txt"); [ -z "$v" ] || echo "X-Sprite-Color: $v"
 	v=$(field allow "$RECIPE/app.txt"); [ -z "$v" ] || echo "X-Sprite-Allow: $v"

@@ -5,7 +5,7 @@
 #   - only the control fields ci/build-app.sh writes, so no Pre-Depends, Conflicts, Breaks, Replaces, Provides, Essential and so on, and Depends only packages by name (and version)
 #   - files only in the app's own places, /usr/lib/ofapp-<id>/, /usr/share/ofapp-<id>/, /usr/share/doc/ofapp-<id>/ and its manifest, /usr/share/sprite/apps/<id>.app
 #   - only plain files, folders and symlinks that stay in those places (never by way of another of its symlinks); all root's, nothing setuid, setgid or sticky, nothing anyone else can write; plain names
-#   - its manifest one the interface reads, with no builtin=, a glyph the interface has, and only network, sound, microphone and music to ask for (and lowports, a service's) (what the Shop shows, X-Sprite-Allow, the same)
+#   - its manifest one the interface reads, with no builtin=, a glyph the interface has, and only network, sound, microphone and music to ask for (and lowports, a service's) (what the Shop shows, X-Sprite-Allow, the same), and a category, X-Sprite-Category, only games, and only for an app
 set -uo pipefail
 DEB=$1 ID=$2 ICONS=$3 VERSION=${4:-}
 PKG=ofapp-$ID
@@ -23,7 +23,7 @@ fields=$(dpkg-deb -f "$DEB" | sed -n 's/^\([A-Za-z0-9-]*\):.*/\1/p')
 for f in $fields; do
 	case "$f" in
 		Package|Version|Architecture|Section|Priority|Maintainer|Installed-Size|Depends|Homepage|Description) ;;
-		X-Sprite-Name|X-Sprite-Kind|X-Sprite-Icon|X-Sprite-Color|X-Sprite-Allow|X-Sprite-Author|X-Sprite-Licence|X-Sprite-Community) ;;
+		X-Sprite-Name|X-Sprite-Kind|X-Sprite-Category|X-Sprite-Icon|X-Sprite-Color|X-Sprite-Allow|X-Sprite-Author|X-Sprite-Licence|X-Sprite-Community) ;;
 		*) bad "control field $f isn't one an app has" ;;
 	esac
 done
@@ -144,6 +144,8 @@ if [ "$manifest" = yes ]; then
 	v=$(val bar); case "$v" in ""|yes|no) ;; *) bad "manifest: bar=$v (yes or no)" ;; esac
 	kind=$(val kind); case "$kind" in ""|app|screensaver|service) ;; *) bad "manifest: kind=$kind (app, screensaver or service)" ;; esac
 	[ "${kind:-app}" = "$(dpkg-deb -f "$DEB" X-Sprite-Kind)" ] || bad "X-Sprite-Kind isn't the manifest's kind="
+	# (the Shop lists an app in a category of its own, if it has one: games, for now)
+	v=$(dpkg-deb -f "$DEB" X-Sprite-Category); [ -z "$v" ] || { [ "${kind:-app}" = app ] && [ "$v" = games ]; } || bad "X-Sprite-Category: $v (games, for an app)"
 	# an app that can be the screensaver too
 	v=$(val screensaver); [ -z "$v" ] || { [ "${kind:-app}" = app ] && { [ "$v" = yes ] || [ "$v" = no ]; }; } || bad "manifest: screensaver=$v (yes or no, for an app)"
 	# a service's own: the port of its web page, and the memory it needs (MB; the interface's sandbox allows 64 to 320)
