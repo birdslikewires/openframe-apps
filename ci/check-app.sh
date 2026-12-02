@@ -1,25 +1,34 @@
 #!/bin/bash
-# ci/check-app.sh <deb> <id> <icons.txt> [<version>]: checks an app's package, as built, can do no more than an app should, whatever its recipe did. Needs dpkg-deb; doesn't install it (ci/test-app.sh does that). <icons.txt> is the interface's list of tile glyphs (openframe-sprite's src/icons.txt), and <version> the version ci/build-apps.sh meant it to have. Prints each problem and exits 1 if there are any.
+# ci/check-app.sh <deb> <id> <icons.txt> <recipe> [<version>]: checks an app's package, as built, can do no more than an app should, whatever its recipe did. Needs dpkg-deb; doesn't install it (ci/test-app.sh does that). <icons.txt> is the interface's list of tile glyphs (openframe-sprite's src/icons.txt), <recipe> the app's folder (apps/<id>/, for its depends.txt), and <version> the version ci/build-apps.sh meant it to have. Prints each problem and exits 1 if there are any.
 #
 #   - files only, with no maintainer scripts, triggers or conffiles (control and md5sums only)
-#   - only the control fields ci/build-app.sh writes, so no Pre-Depends, Conflicts, Breaks, Replaces, Provides, Essential and so on, and Depends only packages by name (and version)
+#   - a control file of plain "Field: value" lines (and a description's indented ones), with only the fields ci/build-app.sh writes, so no Pre-Depends, Conflicts, Breaks, Replaces, Provides, Essential and so on, and Depends only packages by name (and version): shared libraries, which a build's programs link against, and what the recipe's depends.txt names
 #   - files only in the app's own places, /usr/lib/ofapp-<id>/, /usr/share/ofapp-<id>/, /usr/share/doc/ofapp-<id>/ and its manifest, /usr/share/sprite/apps/<id>.app
-#   - only plain files, folders and symlinks that stay in those places (never by way of another of its symlinks); all root's, nothing setuid, setgid or sticky, nothing anyone else can write; plain names
-#   - its manifest one the interface reads, with no builtin=, a glyph the interface has, and only network, sound, microphone and music to ask for (and lowports, a service's) (what the Shop shows, X-Sprite-Allow, the same), and a category, X-Sprite-Category, only games, and only for an app
+#   - only plain files, folders and symlinks that stay in those places (never by way of another of its symlinks); all root's, nothing setuid, setgid or sticky, nothing anyone else can write; plain names, each once
+#   - its manifest one the interface reads, as text (no control characters), with no builtin=, a glyph the interface has, and only network, sound, microphone and music to ask for (and lowports, a service's) (what the Shop shows, X-Sprite-Allow, the same), and a category, X-Sprite-Category, only games, and only for an app
 set -uo pipefail
-DEB=$1 ID=$2 ICONS=$3 VERSION=${4:-}
+DEB=$1 ID=$2 ICONS=$3 RECIPE=$4 VERSION=${5:-}
 PKG=ofapp-$ID
 FAILS=0
 bad() { echo "$PKG: $*"; FAILS=$((FAILS + 1)); }
 
-[[ "$ID" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || bad "id $ID: lower-case letters, digits and - only, at most 40"
+[[ "$ID" =~ ^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$ ]] || bad "id $ID: lower-case letters, digits and - only, at most 40, starting and ending with a letter or digit"
 
 # Control files
 members=$(dpkg-deb --ctrl-tarfile "$DEB" | tar -t | sed 's|^\./||' | grep -v '^$' | sort | tr '\n' ' ')
 [ "$members" = "control md5sums " ] || bad "control files other than control and md5sums: $members"
 
-# Control fields
-fields=$(dpkg-deb -f "$DEB" | sed -n 's/^\([A-Za-z0-9-]*\):.*/\1/p')
+# bytes that aren't text: control characters (but tab and newline), which a line-by-line reading here could miss and a program's reading wouldn't
+odd_bytes() { LC_ALL=C tr -d '\n\t\040-\176\200-\377' | wc -c; }
+
+# Control fields, from the control file as it is: dpkg reads "Breaks : x" and "breaks: x" as Breaks, so every line must be "Field: value", a field's name as written here, or a description's line, indented
+control=$(dpkg-deb --ctrl-tarfile "$DEB" | tar -xO ./control) || bad "no control file"
+[ "$(dpkg-deb --ctrl-tarfile "$DEB" | tar -xO ./control | odd_bytes)" -eq 0 ] || bad "control: control characters"
+odd=$(grep -nvE '^([A-Z][A-Za-z0-9-]*: [^[:space:]].*| [^[:space:]].*)$' <<< "$control" | head -3)
+[ -z "$odd" ] || bad "control: lines that aren't \"Field: value\" or a description's: $(echo $odd)"
+fields=$(sed -n 's/^\([A-Z][A-Za-z0-9-]*\): .*/\1/p' <<< "$control")
+dup=$(sort <<< "$fields" | uniq -d)
+[ -z "$dup" ] || bad "control: fields twice: $(echo $dup)"
 for f in $fields; do
 	case "$f" in
 		Package|Version|Architecture|Section|Priority|Maintainer|Installed-Size|Depends|Homepage|Description) ;;
@@ -30,7 +39,8 @@ done
 [ "$(dpkg-deb -f "$DEB" Package)" = "$PKG" ] || bad "Package is $(dpkg-deb -f "$DEB" Package), not $PKG"
 case "$(dpkg-deb -f "$DEB" Architecture)" in i386|all) ;; *) bad "Architecture isn't i386 or all" ;; esac
 [ -z "$VERSION" ] || [ "$(dpkg-deb -f "$DEB" Version)" = "$VERSION" ] || bad "Version is $(dpkg-deb -f "$DEB" Version), not $VERSION"
-# Depends: packages by name, each perhaps with a version, or alternatives of them (whatever they are is Debian's, which test-app.sh installs from)
+# Depends: packages by name, each perhaps with a version, or alternatives of them (whatever they are is Debian's, which test-app.sh installs from). Each is a shared library (named for its soname, as Debian names them: lib<name><version>, perhaps with t64, -turbo and the like after it, but PAM's, NSS's and Apache's modules, which change the system as they're installed) or a package the recipe's depends.txt names, as build-app.sh has them, so a build can't bring in a server or anything else of Debian's that the recipe doesn't show.
+listed=" $( [ -f "$RECIPE/depends.txt" ] && sed 's/#.*//' "$RECIPE/depends.txt" | tr -s ' \t\n' ' ') "
 deps=$(dpkg-deb -f "$DEB" Depends | tr '\n' ' ')
 if [ -n "${deps// }" ]; then
 	IFS=, read -ra items <<< "$deps"
@@ -38,7 +48,11 @@ if [ -n "${deps// }" ]; then
 		IFS='|' read -ra alts <<< "$it"
 		for a in "${alts[@]}"; do
 			a=$(sed 's/^[[:space:]]*//; s/[[:space:]]*$//' <<< "$a")
-			[[ "$a" =~ ^[a-z0-9][a-z0-9+.-]+(:any)?( \((<<|<=|=|>=|>>) [A-Za-z0-9.+~:-]+\))?$ ]] || bad "Depends: $a isn't a package's name (and version)"
+			[[ "$a" =~ ^[a-z0-9][a-z0-9+.-]+(:any)?( \((<<|<=|=|>=|>>) [A-Za-z0-9.+~:-]+\))?$ ]] || { bad "Depends: $a isn't a package's name (and version)"; continue; }
+			n=${a%% *}; n=${n%:any}
+			[[ " $listed " == *" $n "* ]] && continue
+			[[ "$n" =~ ^(lib[a-z0-9+.-]*[0-9](t64|-turbo|-gnutls|-openssl|-heimdal)?|zlib1g)$ && ! "$n" =~ ^lib(pam|nss|apache2)- ]] ||
+				bad "Depends: $n isn't a shared library, or a package the recipe's depends.txt names"
 		done
 	done
 fi
@@ -61,6 +75,7 @@ while read -r perms _ _ _ _ name _; do
 	name=${name#./}; LINKS["${name%/}"]=1
 done <<< "$listing"
 manifest=no
+declare -A SEEN=()
 while read -r perms owner _size _date _time name rest; do
 	[ -n "$perms" ] || continue
 	name=${name#./}; name=${name%/}
@@ -72,6 +87,9 @@ while read -r perms owner _size _date _time name rest; do
 		bad "$name $rest: an odd name"; continue
 	fi
 	[[ "$name" =~ ^[A-Za-z0-9._+@,=/-]+$ ]] || { bad "$name: names letters, digits and ._+@,=- only"; continue; }
+	# (dpkg installs the last of two, and a check reading the first would see another)
+	[ -z "${SEEN[$name]:-}" ] || { bad "$name: in the package twice"; continue; }
+	SEEN["$name"]=1
 	[[ "/$name/" != */../* && "/$name/" != */./* ]] || { bad "$name: . or .. in its path"; continue; }
 	[ "$owner" = 0/0 ] || bad "$name: owned by $owner, not root"
 	[[ "$perms" =~ [sStT] ]] && bad "$name: setuid, setgid or sticky ($perms)"
@@ -113,7 +131,9 @@ done <<< "$listing"
 
 # The manifest, as the interface reads it (key=value, the last one for a key, # lines skipped)
 if [ "$manifest" = yes ]; then
-	m=$(dpkg-deb --fsys-tarfile "$DEB" | tar -xO "./usr/share/sprite/apps/$ID.app")
+	m=$(dpkg-deb --fsys-tarfile "$DEB" | tar -xO "./usr/share/sprite/apps/$ID.app" | tr -d '\0')
+	# (a NUL, which bash drops from $m, could make a line longer to the interface than here, and split it where this doesn't see)
+	[ "$(dpkg-deb --fsys-tarfile "$DEB" | tar -xO "./usr/share/sprite/apps/$ID.app" | odd_bytes)" -eq 0 ] || bad "manifest: control characters (a NUL, say), which isn't text"
 	# (the interface reads a line at a time into 768 bytes, so a longer one would be two lines to it and one here)
 	awk 'length($0) > 500 { exit 1 }' <<< "$m" || bad "manifest: a line longer than 500 bytes"
 	val() { sed -n "s/^$1=//p" <<< "$m" | tail -1 | sed 's/[[:space:]]*$//'; }

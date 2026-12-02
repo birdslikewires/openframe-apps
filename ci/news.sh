@@ -1,6 +1,6 @@
 #!/bin/bash
 # ci/news.sh [--upstream <file>] [--skip <commits>] <path>...: the owners' notes for every version of a package whose version is year.month.N, N counting the month's commits that changed <path>s (as the version scripts that call this have it; openframe-linux and openframe-apps each have a copy, kept the same; openframe-scripts' package/version.sh and openframe-sprite's have the same within them), from the repository's root with its full history. Newest first, a line each: the version, a tab, the note. The notes are the "News:" lines of the commits that made each version; a commit may carry several, and most carry none. With --upstream, each version starts with what <file> (a shop.txt) said as version= at that commit, and a hyphen, as openframe-apps' versions do. With --skip, the commits named (full hashes, separated by spaces) aren't counted, as openframe-apps' ci/app-version.sh doesn't count the "Rebuild: none" ones that leave an app's recipe alone (openframe-apps' own, so far). of-update shows owners the notes between their version and the one offered (news/<package>.news beside the pool), and ci/testing-issue.sh shows those waiting in testing.
-set -eu
+set -euo pipefail
 up="" skip=""
 [ "${1:-}" = --upstream ] && { up=$2; shift 2; }
 [ "${1:-}" = --skip ] && { skip=$2; shift 2; }
@@ -9,7 +9,7 @@ TZ=UTC git log --reverse --format='%H %cd' --date=format-local:%y.%m -- "$@" |
 	while read -r hash ver; do
 		i=$((${i:-0} + 1))
 		if [ -n "$up" ]; then
-			u=$(git show "$hash:$up" 2>/dev/null | sed -n 's/^version=//p' | tail -1 | tr -d '[:space:]')
+			u=$(git show "$hash:$up" 2>/dev/null | sed -n 's/^version=//p' | tail -1 | tr -d '[:space:]' || true)   # (none before shop.txt was)
 			ver="${u:+$u-}$ver"
 		fi
 		# Each "News:" line anywhere in the message, running on to a blank line, the next News: line or a trailer of ours, its lines joined (so a wrapped line starting "Settings: ..." stays in the note): not git's trailers alone, which only count in the message's last paragraph and fold only indented lines

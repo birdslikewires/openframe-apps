@@ -1,15 +1,19 @@
 #!/bin/bash
 # test_check_app.sh tests ci/check-app.sh, which stands between a recipe and every OpenFrame. A plain app's package passes, and each way a package could do more than an app should is refused. Packages made by hand here (not by ci/build-app.sh, which wouldn't make them), in an i386 Debian Trixie container (Docker) unless it's root in one already:
 #   bash tests/test_check_app.sh
+# (SHOW=1 shows what the check said for every case, passed or not)
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 if [ "$(id -u)" -ne 0 ] || [ ! -e /.dockerenv ]; then
-	exec docker run --rm --network none --platform linux/386 -v "$HERE:/src:ro" \
+	exec docker run --rm --network none --platform linux/386 -v "$HERE:/src:ro" -e SHOW="${SHOW:-}" \
 		i386/debian:trixie bash /src/tests/test_check_app.sh
 fi
 FAILS=0
 W=$(mktemp -d)
 printf 'clock radio\nhome = house\n' > "$W/icons.txt"
+# its recipe, for depends.txt
+mkdir -p "$W/recipe"
+printf '# what it runs\nperl libz-dev\n' > "$W/recipe/depends.txt"
 
 # A plain app, "demo", in $W/pkg; each case changes a copy of it
 mkdir -p "$W/pkg/DEBIAN" "$W/pkg/usr/lib/ofapp-demo" "$W/pkg/usr/share/sprite/apps" "$W/pkg/usr/share/doc/ofapp-demo"
@@ -29,15 +33,16 @@ X-Sprite-Community: https://example.org/demo
 EOF
 touch "$W/pkg/DEBIAN/md5sums"
 
-# case <name> <expect pass|fail> <shell to change the copy, run in it>
+# case <name> <expect pass|fail> <shell to change the copy, run in it> [<shell to change the package built, run with $DEB>]
 case_() {
-	local name=$1 want=$2 change=$3 d="$W/case" got
+	local name=$1 want=$2 change=$3 after=${4:-} d="$W/case" got
 	rm -rf "$d"; cp -a "$W/pkg" "$d"
 	(cd "$d" && eval "$change")
 	owner=--root-owner-group; [[ "$change" == *chown* ]] && owner=""
 	dpkg-deb $owner --build "$d" "$W/t.deb" > /dev/null 2>&1 || { echo "FAIL $name: couldn't build the test package"; FAILS=$((FAILS + 1)); return; }
-	if out=$(bash "$HERE/ci/check-app.sh" "$W/t.deb" demo "$W/icons.txt" 2>&1); then got=pass; else got=fail; fi
-	if [ "$got" = "$want" ]; then echo "ok   $name ($want)"; else
+	[ -z "$after" ] || (DEB=$W/t.deb; cd "$W" && eval "$after") || { echo "FAIL $name: couldn't change the test package"; FAILS=$((FAILS + 1)); return; }
+	if out=$(bash "$HERE/ci/check-app.sh" "$W/t.deb" demo "$W/icons.txt" "$W/recipe" 2>&1); then got=pass; else got=fail; fi
+	if [ "$got" = "$want" ]; then echo "ok   $name ($want)"; [ -z "${SHOW:-}" ] || sed 's/^/       /' <<< "$out"; else
 		echo "FAIL $name: expected $want, got $got"; sed 's/^/       /' <<< "$out"; FAILS=$((FAILS + 1)); fi
 }
 
@@ -81,6 +86,9 @@ case_ "Replaces" fail 'echo "Replaces: openframe-scripts" >> DEBIAN/control'
 case_ "Provides" fail 'echo "Provides: openframe-scripts" >> DEBIAN/control'
 case_ "Pre-Depends" fail 'echo "Pre-Depends: openframe-scripts" >> DEBIAN/control'
 case_ "Essential" fail 'echo "Essential: yes" >> DEBIAN/control'
+case_ "Breaks, a space before its colon" fail 'echo "Breaks : openframe-sprite" >> DEBIAN/control'
+case_ "Essential, a space before its colon" fail 'echo "Essential : yes" >> DEBIAN/control'
+case_ "Breaks, in lower case" fail 'echo "breaks: openframe-sprite" >> DEBIAN/control'
 case_ "another package's name" fail 'sed -i s/^Package:.*/Package:\ openframe-scripts/ DEBIAN/control'
 case_ "builtin=" fail 'echo builtin=settings >> usr/share/sprite/apps/demo.app'
 case_ "an unknown manifest key" fail 'echo sudo=yes >> usr/share/sprite/apps/demo.app'
@@ -113,9 +121,36 @@ case_ "allow=lowports, an app's" fail 'sed -i "s/allow=network/allow=network low
 case_ "allow=lowports, a screensaver's" fail 'echo kind=screensaver >> usr/share/sprite/apps/demo.app; sed -i "s/allow=network/allow=network lowports/" usr/share/sprite/apps/demo.app; sed -i "s/X-Sprite-Allow:.*/X-Sprite-Allow: network lowports/; s/X-Sprite-Kind:.app/X-Sprite-Kind: screensaver/" DEBIAN/control'
 case_ "allow=lowports, a service's" pass 'echo kind=service >> usr/share/sprite/apps/demo.app; sed -i "s/allow=network/allow=network lowports/" usr/share/sprite/apps/demo.app; sed -i "s/X-Sprite-Allow:.*/X-Sprite-Allow: network lowports/; s/X-Sprite-Kind:.app/X-Sprite-Kind: service/" DEBIAN/control'
 case_ "an Allow not the manifest's" fail 'sed -i "s/X-Sprite-Allow:.*/X-Sprite-Allow: sound/" DEBIAN/control'
-case_ "Depends on packages" pass 'echo "Depends: libc6 (>= 2.38), perl, zlib1g (>= 1:1.1.4) | libz-dev" >> DEBIAN/control'
+case_ "Depends on packages" pass 'echo "Depends: libc6 (>= 2.38), perl, zlib1g (>= 1:1.1.4) | libz-dev, libssl3t64 (>= 3.0.0), libluajit-5.1-2" >> DEBIAN/control'
 case_ "an odd Depends" fail 'echo "Depends: libc6:amd64" >> DEBIAN/control'
+case_ "Depends on a server" fail 'echo "Depends: libc6 (>= 2.38), openssh-server" >> DEBIAN/control'
+case_ "Depends on a server, as an alternative" fail 'echo "Depends: libc6 (>= 2.38), nonesuch1 | openssh-server" >> DEBIAN/control'
+case_ "Depends on a PAM module" fail 'echo "Depends: libpam-script1" >> DEBIAN/control'
+case_ "Depends on a program depends.txt doesn't name" fail 'echo "Depends: python3" >> DEBIAN/control'
 case_ "a manifest line past 500" fail 'printf "#%0600d\nbuiltin=settings\n" 0 >> usr/share/sprite/apps/demo.app'
+case_ "a manifest line, NULs past 500" fail '{ printf "#"; head -c 766 /dev/zero; printf "builtin=settings\n"; } >> usr/share/sprite/apps/demo.app'
+case_ "a carriage return in the manifest" fail 'printf "icon=clock\r\n" >> usr/share/sprite/apps/demo.app'
+case_ "a description's lines and UTF-8" pass 'printf " Its first paragraph, by Zoë.\n .\n Its second.\n" > /tmp/d; sed -i "/^Description:/r /tmp/d" DEBIAN/control'
+# mkdeb <deb> <debian-binary> <control.tar.gz> <data.tar.gz>: a package from its members, as ar would make it (there's no binutils here)
+mkdeb() {
+	local out=$1 f size; shift
+	{
+		printf '!<arch>\n'
+		for f in "$@"; do
+			size=$(stat -c %s "$f")
+			printf '%-16s%-12s%-6s%-6s%-8s%-10s`\n' "$(basename "$f")" 0 0 0 100644 "$size"
+			cat "$f"
+			[ $((size % 2)) -eq 0 ] || printf '\n'
+		done
+	} > "$out"
+}
+# a package dpkg-deb wouldn't make: the manifest twice in its files, the second (which dpkg installs) builtin's
+case_ "the manifest twice" fail ':' 'rm -rf x && mkdir -p x/r/usr/share/sprite/apps && cd x &&
+	echo 2.0 > debian-binary && dpkg-deb --ctrl-tarfile "$DEB" | gzip > control.tar.gz && dpkg-deb --fsys-tarfile "$DEB" > data.tar &&
+	printf "name=Demo\nexec=/bin/sh\nbuiltin=settings\n" > r/usr/share/sprite/apps/demo.app &&
+	tar -rf data.tar --owner=0 --group=0 -C r ./usr/share/sprite/apps/demo.app && gzip data.tar &&
+	mkdeb "$DEB" debian-binary control.tar.gz data.tar.gz && cd .. && rm -rf x &&
+	[ "$(dpkg-deb --fsys-tarfile "$DEB" | tar -t | grep -c demo.app)" = 2 ]'
 
 echo
 [ "$FAILS" -eq 0 ] && echo "All passed." || { echo "$FAILS failed."; exit 1; }

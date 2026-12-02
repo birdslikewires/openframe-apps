@@ -1,6 +1,6 @@
 # Recipes
 
-Each app has a folder here named for its id, `apps/<id>/`, using lower-case letters, digits and `-`. The id becomes its package name, `ofapp-<id>`. [hamclock](hamclock/) is a full example.
+Each app has a folder here named for its id, `apps/<id>/`, using lower-case letters, digits and `-` (at most 40, starting and ending with a letter or digit). The id becomes its package name, `ofapp-<id>`. [hamclock](hamclock/) is a full example.
 
 | File | |
 |---|---|
@@ -9,7 +9,7 @@ Each app has a folder here named for its id, `apps/<id>/`, using lower-case lett
 | `build.sh` | Fetches and builds the app, and puts its files in place. |
 | `copyright` | Who wrote it and its licence, in [Debian's format](https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/), unless `build.sh` writes it. |
 | `build-depends.txt` | Debian packages needed to build it (optional). |
-| `depends.txt` | Debian packages it needs to run, beyond the libraries its programs link against, which are found automatically (optional). |
+| `depends.txt` | Debian packages it needs to run, beyond the shared libraries its programs link against, which are found automatically (optional). A package can depend on nothing else. |
 | `test.sh` | A check that it works once installed (optional). |
 | `update.sh` | Finds the newest upstream release, so the app is kept up to date (optional, see below). |
 
@@ -88,7 +88,7 @@ The app's own updater, if it has one, should be left out of the build, as an app
 
 Before it's published, `ci/check-app.sh` and `ci/test-app.sh` make sure that
 
-- it holds files only, with no maintainer scripts, triggers or conffiles, no relations to other packages beyond its dependencies (packages by name), and the version CI meant it to have, newer than any published
-- its files are only in `/usr/lib/ofapp-<id>/`, `/usr/share/ofapp-<id>/`, `/usr/share/doc/ofapp-<id>/` and its manifest, as plain files, folders and symlinks that stay inside them (followed as installed, and never by way of another of its symlinks), with nothing setuid and nothing anyone else can write
-- its manifest is one the interface reads, with a glyph it has, asking for nothing beyond network, sound, microphone and music (and lowports, for a service), as the Shop shows it, and its category, if it has one, is games, for an app
+- it holds files only, with no maintainer scripts, triggers or conffiles, no relations to other packages beyond its dependencies (shared libraries, and what `depends.txt` names), and the version CI meant it to have, newer than any published
+- its files are only in `/usr/lib/ofapp-<id>/`, `/usr/share/ofapp-<id>/`, `/usr/share/doc/ofapp-<id>/` and its manifest, as plain files, folders and symlinks that stay inside them (followed as installed, and never by way of another of its symlinks), with nothing setuid and nothing anyone else can write, and each only once
+- its manifest is one the interface reads, as plain text, with a glyph it has, asking for nothing beyond network, sound, microphone and music (and lowports, for a service), as the Shop shows it, and its category, if it has one, is games, for an app
 - it installs on a clean Trixie with only Debian's packages, pulls in no Mesa, has i386 programs with every library they link against (but the interface's SDL), has what `exec` runs, passes its own `test.sh`, and leaves nothing behind when it's removed
