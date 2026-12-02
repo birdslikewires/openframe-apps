@@ -1,0 +1,8 @@
+# Freedoom, as the interface shows and runs it: Chocolate Doom (ours, built by build.sh, with openframe.patch's touch controls), full screen through Xwayland, playing Freedoom: Phase 1. It needs sound, for its own, and nothing else.
+name=Freedoom
+exec=/usr/lib/ofapp-freedoom/chocolate-doom -iwad /usr/share/ofapp-freedoom/freedoom1.wad
+icon=gamepad-2
+color=8b1a1a
+display=x11
+handle=faint
+allow=sound

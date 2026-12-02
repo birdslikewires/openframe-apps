@@ -1,0 +1,14 @@
+summary=The classic first-person shooter, with touch controls.
+category=games
+author=The Freedoom project, and Simon Howard and the Chocolate Doom contributors
+licence=BSD-3-Clause, GPL-2.0-or-later
+source=https://github.com/chocolate-doom/chocolate-doom
+community=https://www.doomworld.com/forum/17-freedoom/
+
+Freedoom is a complete, free game for the Doom engine: four episodes of new levels, monsters, weapons and music. This is Phase 1, played on Chocolate Doom, which plays as the original did in 1993.
+
+It's made for the OpenFrame's touchscreen. Drag on the picture to move: up and down from where you touch walk forward and back, further to run, and side to side turns. Tap to open doors and press switches. Fire is the big button on the right, and turns too as you slide your finger along it, so you can keep your aim. Menu, Map and Gun (the next weapon) are on the left. In the menus, touch what you want.
+
+With a keyboard plugged in, it plays as it always has, with the arrow keys, Ctrl to fire and Space to open doors, and the touchscreen still works alongside.
+
+Go home and the game pauses until you come back, using next to nothing meanwhile. Saved games are kept between visits, and the game names them for you.

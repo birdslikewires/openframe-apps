@@ -1,0 +1,2 @@
+# Chocolate Doom and SDL2_mixer's builds, against Debian's SDL2 (the interface brings its own, without Mesa, to run with), and openframe.patch
+cmake gcc libc6-dev make pkg-config libsdl2-dev patch unzip

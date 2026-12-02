@@ -1,0 +1,13 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Freedoom for the OpenFrame
+Source: https://github.com/birdslikewires/openframe-apps/tree/main/apps/freedoom
+
+Files: *
+Copyright: 2026 Andrew Davison
+License: GPL-3.0-or-later
+Comment: The recipe. The game is Chocolate Doom (https://www.chocolate-doom.org/), with openframe.patch, which is under the GNU GPL, version 2 or later, as Chocolate Doom is, built with SDL2_mixer, playing Freedoom: Phase 1 (https://freedoom.github.io/): their own licences follow.
+
+License: GPL-3.0-or-later
+ This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+ .
+ On Debian systems, the full text of the GNU General Public License version 3 is in /usr/share/common-licenses/GPL-3.
