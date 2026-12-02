@@ -1,10 +1,11 @@
 #!/bin/bash
-# ci/news.sh [--upstream <file>] <path>...: the owners' notes for every version of a package whose version is year.month.N, N counting the month's commits that changed <path>s (as the version scripts that call this have it; openframe-linux and openframe-apps each have a copy, kept the same; openframe-scripts' package/version.sh and openframe-sprite's have the same within them), from the repository's root with its full history. Newest first, a line each: the version, a tab, the note. The notes are the "News:" lines of the commits that made each version; a commit may carry several, and most carry none. With --upstream, each version starts with what <file> (a shop.txt) said as version= at that commit, and a hyphen, as openframe-apps' versions do. of-update shows owners the notes between their version and the one offered (news/<package>.news beside the pool), and ci/testing-issue.sh shows those waiting in testing.
+# ci/news.sh [--upstream <file>] [--skip <commits>] <path>...: the owners' notes for every version of a package whose version is year.month.N, N counting the month's commits that changed <path>s (as the version scripts that call this have it; openframe-linux and openframe-apps each have a copy, kept the same; openframe-scripts' package/version.sh and openframe-sprite's have the same within them), from the repository's root with its full history. Newest first, a line each: the version, a tab, the note. The notes are the "News:" lines of the commits that made each version; a commit may carry several, and most carry none. With --upstream, each version starts with what <file> (a shop.txt) said as version= at that commit, and a hyphen, as openframe-apps' versions do. With --skip, the commits named (full hashes, separated by spaces) aren't counted, as openframe-apps' ci/app-version.sh doesn't count the "Rebuild: none" ones that leave an app's recipe alone (openframe-apps' own, so far). of-update shows owners the notes between their version and the one offered (news/<package>.news beside the pool), and ci/testing-issue.sh shows those waiting in testing.
 set -eu
-up=""
+up="" skip=""
 [ "${1:-}" = --upstream ] && { up=$2; shift 2; }
+[ "${1:-}" = --skip ] && { skip=$2; shift 2; }
 TZ=UTC git log --reverse --format='%H %cd' --date=format-local:%y.%m -- "$@" |
-	awk '{ n[$2]++; m = $2; sub(/\..*/, "", m); mm = substr($2, 4) + 0; print $1, m "." mm "." n[$2] }' |
+	awk -v skip="$skip" 'BEGIN { k = split(skip, a, " "); for (j = 1; j <= k; j++) s[a[j]] = 1 } $1 in s { next } { n[$2]++; m = $2; sub(/\..*/, "", m); mm = substr($2, 4) + 0; print $1, m "." mm "." n[$2] }' |
 	while read -r hash ver; do
 		i=$((${i:-0} + 1))
 		if [ -n "$up" ]; then
@@ -15,7 +16,7 @@ TZ=UTC git log --reverse --format='%H %cd' --date=format-local:%y.%m -- "$@" |
 		git log -1 --format=%B "$hash" | awk '
 			function out() { if (n != "") print n; n = "" }
 			/^News:/ { out(); n = $0; sub(/^News:[ \t]*/, "", n); next }
-			n != "" && (/^[ \t]*$/ || /^(Co-Authored-By|Claude-Session|Signed-off-by):/) { out(); next }
+			n != "" && (/^[ \t]*$/ || /^(Co-Authored-By|Claude-Session|Signed-off-by|Rebuild):/) { out(); next }
 			n != "" { l = $0; sub(/^[ \t]+/, "", l); n = n " " l }
 			END { out() }' |
 			awk -v i="$i" -v v="$ver" '{ print i "\t" NR "\t" v "\t" $0 }'

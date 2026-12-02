@@ -46,6 +46,10 @@ jobs:
       - name: Test the package checks
         run: bash tests/test_check_app.sh
 
+      # ci/app-version.sh and ci/news.sh, tested before they number anything.
+      - name: Test the versions and notes
+        run: bash tests/test_app_version.sh
+
       - name: Build, check and test the apps
         id: build
         run: |

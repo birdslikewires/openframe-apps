@@ -27,6 +27,9 @@ jobs:
       - name: Test the package checks
         run: bash tests/test_check_app.sh
 
+      - name: Test the versions and notes
+        run: bash tests/test_app_version.sh
+
       - name: Build, check and test what it changes
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
