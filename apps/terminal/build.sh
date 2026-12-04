@@ -38,6 +38,7 @@ install -m 644 /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf /usr/share/fo
 	cat "$RECIPE/copyright"
 	printf '\nfoot %s (MIT):\n' "$FOOT"; sed 's/^/ /; s/^ $/ ./' foot/LICENSE
 	printf '\nfcft %s (MIT):\n' "$FCFT"; sed 's/^/ /; s/^ $/ ./' foot/subprojects/fcft/LICENSE
+	printf '\ntllist %s (MIT):\n' "$TLLIST"; sed 's/^/ /; s/^ $/ ./' foot/subprojects/tllist/LICENSE
 	printf '\nfontconfig, built into foot (Debian'"'"'s copyright file for it):\n'; sed 's/^/ /; s/^ $/ ./' /usr/share/doc/libfontconfig-dev/copyright
 	printf '\nDejaVu Sans Mono (Debian'"'"'s copyright file for it):\n'; sed 's/^/ /; s/^ $/ ./' /usr/share/doc/fonts-dejavu-mono/copyright
 } > "$DESTDIR$DOCDIR/copyright"

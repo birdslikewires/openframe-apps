@@ -19,14 +19,6 @@ The plan in full is in the interface's [docs/shop.md](https://github.com/birdsli
 
 By pull request, adding a folder to `apps/` ([apps/README.md](apps/README.md) says what goes in it). Each pull request's apps are built, checked and tested before it's reviewed, and every recipe is reviewed before it's merged.
 
-## The apps
-
-- [Freedoom](apps/freedoom/): the classic first-person shooter, on Chocolate Doom, with touch controls.
-- [HamClock](apps/hamclock/): amateur radio clock and propagation maps.
-- [Lyrion Music Server](apps/lyrion/): your own music library, as a service, for SqueezePlay and Squeezebox players.
-- [Shairport Sync](apps/shairport-sync/): an AirPlay 2 speaker, as a service, for music from an iPhone, iPad or Mac.
-- [SqueezePlay](apps/squeezeplay/): music from Lyrion Music Server, with JiveLite and squeezelite.
-
 ## Licence
 
 This repository's own work is under the GNU General Public License, version 3 or (at your option) any later version (see [LICENSE](LICENSE)). Copyright 2026 Andrew Davison. Each app keeps its own licence, given in its recipe.
