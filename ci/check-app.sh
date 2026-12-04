@@ -140,7 +140,7 @@ if [ "$manifest" = yes ]; then
 	keys=$(grep -v '^#' <<< "$m" | grep '=' | sed 's/=.*//' | sort -u)
 	for k in $keys; do
 		case "$k" in
-			name|exec|icon|color|display|handle|bar|kind|allow|web|memory|screensaver) ;;
+			name|exec|icon|color|display|handle|bar|kind|allow|web|memory|screensaver|option.*) ;;
 			builtin) bad "manifest: builtin= is the interface's own" ;;
 			*) bad "manifest: $k= isn't something the interface reads" ;;
 		esac
@@ -175,6 +175,19 @@ if [ "$manifest" = yes ]; then
 		case "$a" in network|sound|microphone|music) ;; lowports) [ "$kind" = service ] || bad "manifest: allow=lowports is for a service" ;; *) bad "manifest: allow=$a (network, sound, microphone, music, or lowports for a service)" ;; esac
 	done
 	[ "$(echo $(val allow))" = "$(echo $(dpkg-deb -f "$DEB" X-Sprite-Allow))" ] || bad "X-Sprite-Allow, which the Shop shows, isn't the manifest's allow="
+	# an app's own switches, in its tile's sheet, up to two: option.<name>=<label> (up to 40 characters), a note under it (.note=, up to 120), on or off to begin with (.default=), and the arguments added to exec= while it's on (.on=) or off (.off=), as exec='s are
+	opts=$(grep -v '^#' <<< "$m" | sed -nE 's/^option\.([^=]*)=.*/\1/p' | sed -E 's/\.(note|default|on|off)$//' | sort -u)
+	for o in $opts; do
+		[[ "$o" =~ ^[a-z0-9_]{1,23}$ ]] || { bad "manifest: option.$o isn't an option's name (a-z, 0-9 and _, up to 23) and what it has (=, .note=, .default=, .on=, .off=)"; continue; }
+		[ "${kind:-app}" = app ] || bad "manifest: option.$o, for an app (an app's tile has them)"
+		v=$(val "option\.$o"); [ -n "$v" ] && [ "${#v}" -le 40 ] || bad "manifest: option.$o= (its label, up to 40 characters)"
+		v=$(val "option\.$o\.note"); [ "${#v}" -le 120 ] || bad "manifest: option.$o.note= longer than 120"
+		v=$(val "option\.$o\.default"); case "$v" in ""|on|off) ;; *) bad "manifest: option.$o.default=$v (on or off)" ;; esac
+		for w in on off; do
+			v=$(val "option\.$o\.$w"); [ -z "$v" ] || [[ "$v" =~ ^[A-Za-z0-9_@%+=:,./-]+(\ [A-Za-z0-9_@%+=:,./-]+)*$ ]] || bad "manifest: option.$o.$w= isn't arguments, as exec='s are"
+		done
+	done
+	[ "$(wc -w <<< "$opts")" -le 2 ] || bad "manifest: more than two options"
 fi
 
 [ "$FAILS" -eq 0 ] || { echo "$PKG: $FAILS problem(s)"; exit 1; }

@@ -35,6 +35,14 @@ allow=network
 - `allow` lists what it may reach beyond the screen, from `network`, `sound` (to play), `microphone` (to record as well) and `music` (to read the USB drives and network shares the OpenFrame mounts under `/media/music`, read-only). A service may also ask for `lowports`, to open network ports below 1024 (as [shairport-sync](shairport-sync/)'s nqptp does, for AirPlay 2's clock on 319 and 320), the one capability it's then given. It gets none of these unless it asks.
 - An app with `sound` that sets the OpenFrame's volume from someone else's (a phone's slider, say) maps it onto a fixed range below the top, not the whole range of the card's control, which differs from codec to codec (46.5 dB on an OpenFrame 1's, 95 on an OpenFrame 2's), as [shairport-sync](shairport-sync/) does with 45 dB. Otherwise the same setting is a different level on each model. An app that turns its own sound down (squeezelite, say) needn't.
 - `handle` (`normal`, `faint` or `hidden`) and `bar=yes` set how the home handle and the status bar show over it.
+- `option.<name>=<label>` gives an app a switch of its own, up to two, in the sheet that holding its tile opens, under Open at startup. `option.<name>.note=` is a line or two under it, up to 120 characters, and `option.<name>.default=` is `on` or `off` (off if it isn't given) until the owner changes it. `option.<name>.on=` and `option.<name>.off=` are arguments added to `exec=` while it's on or off, checked as `exec=` is. An app running when its switch changes is started again. [hamclock](hamclock/)'s Allow remote control turns its web servers off:
+
+  ```
+  option.remote=Allow remote control
+  option.remote.note=Anyone on your network can use HamClock in a browser, on port 8081, and through its web API, on 8080.
+  option.remote.default=on
+  option.remote.off=-w -1 -r -1 -e -1
+  ```
 
 Every app runs in a sandbox, as a user of its own. It can't write to the system, can't see `/home` or OF-BOOT, and has one folder of its own to keep things in, its `$HOME` at `/var/lib/sprite-apps/<id>`. Its memory and processes are limited too.
 

@@ -5,3 +5,8 @@ icon=radio-tower
 color=b8860b
 display=x11
 allow=network
+# Allow remote control, a switch in its tile's sheet. On, as HamClock comes, its web servers are open to anyone on the network, none asking for a password: the live view (live.html) on 8081, which the Shop's text offers, the same read-only on 8082, and its web API on 8080, which logging programs use (to show a DX spot, say). Off, all three are (-1). Either way the sandbox holds it to its own folder.
+option.remote=Allow remote control
+option.remote.note=Anyone on your network can use HamClock in a browser, on port 8081, and through its web API, on 8080.
+option.remote.default=on
+option.remote.off=-w -1 -r -1 -e -1
