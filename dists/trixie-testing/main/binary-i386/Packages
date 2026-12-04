@@ -1,0 +1,60 @@
+Package: ofapp-squeezeplay
+Version: 26.12.3
+Architecture: i386
+Maintainer: OpenFrame Project <noreply@openbeak.net>
+Installed-Size: 20730
+Depends: libasound2t64 (>= 1.0.16), libc6 (>= 2.38), libexpat1 (>= 2.0.1), libfaad2 (>= 2.7), libflac14 (>= 1.5.0), libfreetype6 (>= 2.2.1), libjpeg62-turbo (>= 1.3.1), libluajit-5.1-2 (>= 2.0.4) | libluajit-5.1-2 (>= 2.1.0+openresty), libmad0 (>= 0.15.1b-3), libmpg123-0t64 (>= 1.26.0), libopusfile0 (>= 0.5), libpng16-16t64 (>= 1.6.46), libsoxr0 (>= 0.1.0), libssl3t64 (>= 3.0.0), libtiff6 (>= 4.0.3), libvorbisfile3 (>= 1.1.2), libwebp7 (>= 1.5.0), zlib1g (>= 1:1.1.4)
+Filename: pool/trixie-testing/ofapp-squeezeplay_26.12.3_i386.deb
+Size: 14115900
+MD5sum: 3f775640cd696994d63dc02669b6063b
+SHA1: bff62a7143f1ce083da2423f05cddd8246835263
+SHA256: 1f306b6b814b95ab4c325036a09fc6fa78b2b8c23fa5310921d14f0ae5788cca
+Section: misc
+Priority: optional
+Homepage: https://github.com/ralph-irving/jivelite
+Description: Play your media from Lyrion Music Server.
+ SqueezePlay makes your OpenFrame a Squeezebox again. It plays audio served by Lyrion Music Server and its touch controls let you control it locally, or on any other player in the house.
+ .
+ It needs Lyrion running on a computer of some type on your network, but you can run both right here from your OpenFrame. Look for Lyrion Music Server in the Services section of the Shop.
+ .
+ This version of SqueezePlay uses JiveLite, the interface Squeezebox Touch and Radio owners will recognise, with the skin made for 800x480 screens, and squeezelite as the underlying player.
+ .
+ The OpenFrame's own mixer sets the maximum volume SqueezePlay can output. If you use a USB DAC in direct mode and want the music exactly as it is, set the player's volume to stay at 100% in Lyrion's player settings, under Audio.
+X-Sprite-Allow: network sound
+X-Sprite-Author: Logitech, Adrian Smith, Ralph Irving and contributors
+X-Sprite-Color: 2a8c82
+X-Sprite-Community: https://forums.lyrion.org/
+X-Sprite-Icon: list-music
+X-Sprite-Kind: app
+X-Sprite-Licence: BSD-3-Clause, GPL-3.0-or-later
+X-Sprite-Name: SqueezePlay
+
+Package: ofapp-terminal
+Version: 26.12.3
+Architecture: i386
+Maintainer: OpenFrame Project <noreply@openbeak.net>
+Installed-Size: 1554
+Depends: libc6 (>= 2.38), libexpat1 (>= 2.0.1), libfreetype6 (>= 2.9.1), libpixman-1-0 (>= 0.30.0), libwayland-client0 (>= 1.20.0), libwayland-cursor0 (>= 1.0.2), libxkbcommon0 (>= 1.0.0), libnss-wrapper, openssh-client
+Filename: pool/trixie-testing/ofapp-terminal_26.12.3_i386.deb
+Size: 625324
+MD5sum: 5d2cd8c4a93c491bb108dd8aa76ab2e8
+SHA1: 0a224be64528601ccc37f97463d6ae6a8ef39be8
+SHA256: e8d2f18b9edec555870426778f39e519df92ad5d367986951195e96207a9cdec
+Section: misc
+Priority: optional
+Homepage: https://codeberg.org/dnkl/foot
+Description: A terminal, for SSH and the command line, with a keyboard.
+ A full-screen terminal for the OpenFrame, using foot, so a keyboard plugged in makes it a small terminal for reaching your other computers by SSH, or for the command line.
+ .
+ It needs a keyboard, plugged in or on a wireless USB receiver. Choose its layout in Settings, under Display. Scroll back with a finger, and copy and paste with Ctrl+Shift+C and Ctrl+Shift+V.
+ .
+ The Terminal runs in a space of its own and can't change anything on the OpenFrame. To look after the OpenFrame itself, turn SSH on in Settings and connect from here with ssh of@localhost. SSH keys and known hosts are kept between visits. Type exit to close it.
+X-Sprite-Allow: network
+X-Sprite-Author: Daniel Eklöf and the foot contributors
+X-Sprite-Color: 2f3b46
+X-Sprite-Community: https://codeberg.org/dnkl/foot/issues
+X-Sprite-Icon: terminal
+X-Sprite-Kind: app
+X-Sprite-Licence: MIT, GPL-3.0-or-later
+X-Sprite-Name: Terminal
+
