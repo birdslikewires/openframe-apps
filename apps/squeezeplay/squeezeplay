@@ -1,5 +1,5 @@
 #!/bin/sh
-# SqueezePlay: squeezelite plays and JiveLite is the screen. They start together, and squeezelite stops when JiveLite does (its Quit, say); closing the app stops both.
+# SqueezePlay: squeezelite plays and JiveLite is the screen. They start together, squeezelite is started again if it ends, and it stops when JiveLite does (its Quit, say); closing the app stops both.
 D=/usr/lib/ofapp-squeezeplay
 S="$HOME/.jivelite/userpath/settings"
 mkdir -p "$S"
@@ -7,7 +7,15 @@ mkdir -p "$S"
 [ -e "$S/SelectSkin.lua" ] || echo 'settings = {skin="JogglerSkin",}' > "$S/SelectSkin.lua"
 [ -e "$S/SetupLanguage.lua" ] || echo 'settings = {locale="EN",}' > "$S/SetupLanguage.lua"
 [ -e "$S/SetupWelcome.lua" ] || echo 'settings = {setupDone=true,}' > "$S/SetupWelcome.lua"
-# Named as the OpenFrame is, sharing its sound for JiveLite's visualisers (-v), and letting go of the sound card 5 seconds after it stops (-C 5), for anything else that wants it
-"$D/bin/squeezelite" -n "$(hostname)" -v -C 5 &
+# Named as the OpenFrame is, sharing its sound for JiveLite's visualisers (-v), and letting go of the sound card 5 seconds after it stops (-C 5), for anything else that wants it. Started again 3 seconds after it ends, as it gives up as it starts if it can't open the sound (a DAC in direct mode that Shairport Sync's playing through, say), and stopped with JiveLite.
+(
+	trap 'kill $P 2>/dev/null; exit' TERM
+	while :; do
+		"$D/bin/squeezelite" -n "$(hostname)" -v -C 5 &
+		P=$!
+		wait $P
+		sleep 3
+	done
+) &
 trap 'kill $! 2>/dev/null' EXIT
 JIVE_NOCURSOR=1 "$D/bin/jivelite"

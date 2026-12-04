@@ -22,7 +22,7 @@ umake -C jivelite/src -j"$(nproc)" \
 	> jivelite.log 2>&1 || { tail -40 jivelite.log; exit 1; }
 CFLAGS="-O2 -fPIC -DLUAJIT_VERSION=21" LUAJIT_VERSION=2.1 PREFIX=/usr umake -C jivelite/lib-src > lua.log 2>&1 || { tail -40 lua.log; exit 1; }
 
-# squeezelite, linked to the libraries for each format it plays (FLAC, Ogg Vorbis, Opus, MP3, AAC, DSD), rather than loading them as it finds them, so the package depends on them. It shares its sound for JiveLite's visualisers (VISEXPORT), resamples when asked to (RESAMPLE), and plays https streams (USE_SSL). There's no ffmpeg, for ALAC and WMA: Lyrion converts those for players that can't play them.
+# squeezelite, linked to the libraries for each format it plays (FLAC, Ogg Vorbis, Opus, MP3, AAC, DSD), rather than loading them as it finds them, so the package depends on them. It shares its sound for JiveLite's visualisers (VISEXPORT), resamples when asked to (RESAMPLE), and plays https streams (USE_SSL). There's no ffmpeg, for ALAC and WMA, and Lyrion here doesn't convert them either (Debian's faad, which it uses, decodes AAC alone), so they don't play: what they'd need brings in too much.
 umake -C squeezelite -j"$(nproc)" \
 	CFLAGS="-O2 -Wall -fPIC -fcommon -std=gnu99 $(pkg-config --cflags opusfile)" \
 	OPTS="-DLINKALL -DRESAMPLE -DDSD -DOPUS -DVISEXPORT -DUSE_SSL -DNO_SSLSYM" \
