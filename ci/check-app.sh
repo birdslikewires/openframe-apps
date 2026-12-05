@@ -5,7 +5,7 @@
 #   - a control file of plain "Field: value" lines (and a description's indented ones), with only the fields ci/build-app.sh writes, so no Pre-Depends, Conflicts, Breaks, Replaces, Provides, Essential and so on, and Depends only packages by name (and version): shared libraries, which a build's programs link against, and what the recipe's depends.txt names
 #   - files only in the app's own places, /usr/lib/ofapp-<id>/, /usr/share/ofapp-<id>/, /usr/share/doc/ofapp-<id>/ and its manifest, /usr/share/sprite/apps/<id>.app
 #   - only plain files, folders and symlinks that stay in those places (never by way of another of its symlinks); all root's, nothing setuid, setgid or sticky, nothing anyone else can write; plain names, each once
-#   - its manifest one the interface reads, as text (no control characters), with no builtin=, a glyph the interface has, and only network, sound, microphone and music to ask for (and lowports, a service's) (what the Shop shows, X-Sprite-Allow, the same), and a category, X-Sprite-Category, only games, and only for an app
+#   - its manifest one the interface reads, as text (no control characters), with no builtin=, a glyph the interface has, and only network, sound, microphone, music and media to ask for (and lowports, a service's) (what the Shop shows, X-Sprite-Allow, the same), and a category, X-Sprite-Category, only games, and only for an app
 set -uo pipefail
 DEB=$1 ID=$2 ICONS=$3 RECIPE=$4 VERSION=${5:-}
 PKG=ofapp-$ID
@@ -140,7 +140,7 @@ if [ "$manifest" = yes ]; then
 	keys=$(grep -v '^#' <<< "$m" | grep '=' | sed 's/=.*//' | sort -u)
 	for k in $keys; do
 		case "$k" in
-			name|exec|icon|color|display|handle|bar|kind|allow|web|memory|screensaver|option.*) ;;
+			name|exec|icon|color|display|handle|bar|kind|allow|web|memory|screensaver|screensaver.args|option.*) ;;
 			builtin) bad "manifest: builtin= is the interface's own" ;;
 			*) bad "manifest: $k= isn't something the interface reads" ;;
 		esac
@@ -168,11 +168,13 @@ if [ "$manifest" = yes ]; then
 	v=$(dpkg-deb -f "$DEB" X-Sprite-Category); [ -z "$v" ] || { [ "${kind:-app}" = app ] && [ "$v" = games ]; } || bad "X-Sprite-Category: $v (games, for an app)"
 	# an app that can be the screensaver too
 	v=$(val screensaver); [ -z "$v" ] || { [ "${kind:-app}" = app ] && { [ "$v" = yes ] || [ "$v" = no ]; }; } || bad "manifest: screensaver=$v (yes or no, for an app)"
+	# and what it's given to start as the screensaver, arguments as exec='s are (an app that has them must take SIGUSR1 and SIGUSR2 too, which the interface sends it when it's running already)
+	v=$(val screensaver.args); [ -z "$v" ] || { [ "$(val screensaver)" = yes ] && [ "${#v}" -lt 200 ] && [[ "$v" =~ ^[A-Za-z0-9_@%+=:,./-]+(\ [A-Za-z0-9_@%+=:,./-]+)*$ ]]; } || bad "manifest: screensaver.args=$v (arguments, for an app with screensaver=yes)"
 	# a service's own: the port of its web page, and the memory it needs (MB; the interface's sandbox allows 64 to 320)
 	v=$(val web); [ -z "$v" ] || { [ "$kind" = service ] && [[ "$v" =~ ^[0-9]{1,5}$ ]] && [ "$v" -ge 1 ] && [ "$v" -le 65535 ]; } || bad "manifest: web=$v (a port, for a service)"
 	v=$(val memory); [ -z "$v" ] || { [ "$kind" = service ] && [[ "$v" =~ ^[0-9]{2,3}$ ]] && [ "$v" -ge 64 ] && [ "$v" -le 320 ]; } || bad "manifest: memory=$v (64 to 320, for a service)"
 	for a in $(val allow); do
-		case "$a" in network|sound|microphone|music) ;; lowports) [ "$kind" = service ] || bad "manifest: allow=lowports is for a service" ;; *) bad "manifest: allow=$a (network, sound, microphone, music, or lowports for a service)" ;; esac
+		case "$a" in network|sound|microphone|music|media) ;; lowports) [ "$kind" = service ] || bad "manifest: allow=lowports is for a service" ;; *) bad "manifest: allow=$a (network, sound, microphone, music, media, or lowports for a service)" ;; esac
 	done
 	[ "$(echo $(val allow))" = "$(echo $(dpkg-deb -f "$DEB" X-Sprite-Allow))" ] || bad "X-Sprite-Allow, which the Shop shows, isn't the manifest's allow="
 	# an app's own switches, in its tile's sheet, up to two: option.<name>=<label> (up to 40 characters), a note under it (.note=, up to 120), on or off to begin with (.default=), and the arguments added to exec= while it's on (.on=) or off (.off=), as exec='s are

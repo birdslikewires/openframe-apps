@@ -1,0 +1,4 @@
+# The compiler, Wayland's client library and xdg-shell protocol, and what the pictures and text are decoded and drawn with
+gcc libc6-dev pkg-config libwayland-dev wayland-protocols libjpeg62-turbo-dev libpng-dev libfreetype-dev
+# Montserrat Medium, the interface's typeface, copied into the package; and python3 to read Lucide's glyph table
+fonts-montserrat python3

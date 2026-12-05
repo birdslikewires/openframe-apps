@@ -1,0 +1,11 @@
+summary=Your photos, by album, and a slideshow screensaver.
+author=Andrew Davison
+licence=GPL-3.0-or-later
+source=https://github.com/birdslikewires/openframe-apps/tree/main/apps/photos
+community=https://github.com/birdslikewires/openframe-apps/issues
+
+Photos shows the pictures kept on your OpenFrame, each folder of them an album, with every photo in All photos too. Tap one to see it full screen, and swipe to the next. Photos from the OpenFrame's old OpenPeak software are there already.
+
+To bring photos in, plug in a USB stick and tap Import. Each folder on the stick becomes an album, and photos already on the OpenFrame are left out, so importing again only adds what's new. Export copies your albums back onto a stick, in a folder called OpenFrame Photos. JPEG and PNG pictures are shown.
+
+Photos can be the screensaver too, chosen in Settings under Display. It fades from what's on the screen to your photos, one crossfading into the next, oldest to newest, or shuffled if you touch and hold its tile and choose Shuffle the slideshow.
