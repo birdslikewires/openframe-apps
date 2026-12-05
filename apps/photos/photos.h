@@ -133,6 +133,36 @@ void import_start(struct job *j);
 void export_start(struct job *j);
 
 /* ---- photos.c ---- */
+/* ---- deleting and bringing back (trash.c) ---- */
+struct trashed { char id[64]; char album[256]; char name[256]; time_t when; off_t size; time_t mtime; };
+bool safe_name(const char *s, size_t max);
+int root_open(void);
+int album_open_dir(int root, const char *album);
+bool free_name_in(int dir, const char *want, char *out, size_t n);
+bool trash_photo(const char *album, const char *name);
+int trash_list(struct trashed **out);
+void trash_purge(void);
+bool trash_restore(const char *id, char *name_out, size_t n);
+void trash_forget(const char *id);
+bool delete_pin_get(char out[5]);
+bool delete_pin_set(const char *pin);
+void delete_pin_forget(void);
+
+/* ---- the page for a phone or computer (web.c) ---- */
+#define WEB_PORT 8088
+bool web_start(int wake_fd);
+bool web_listening(void);
+void web_tick(void);
+void web_pin_open(bool open);
+void web_pin(char out[7]);
+int web_sessions(void);
+void web_disconnect(void);
+bool web_address(char *out, size_t n);
+
+/* ---- the library's keys and thumbnails, for the page ---- */
+uint64_t photo_key(const char *rel, off_t size, time_t mtime);
+void thumb_path(uint64_t key, const char *suffix, char *buf, size_t n);
+
 extern char home_dir[256];
 extern bool debug; // timings to stderr (the journal), while a file called debug is in the app's own folder
 uint64_t now_ms(void);

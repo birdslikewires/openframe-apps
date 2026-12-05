@@ -253,9 +253,8 @@ static int open_album_dir(int base, const char *album, bool fat) {
 		for (char *p = safe; *p; p++) if (strchr("\\/:*?\"<>|", *p) || (unsigned char)*p < 32) *p = '_';
 		for (size_t l = strlen(safe); l && (safe[l - 1] == '.' || safe[l - 1] == ' '); l--) safe[l - 1] = '_';
 	}
-	if (mkdirat(base, safe, 02775) != 0 && errno != EEXIST) return -1;
+	if (mkdirat(base, safe, 0775) != 0 && errno != EEXIST) return -1;
 	int d = openat(base, safe, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-	if (d >= 0 && !fat) fchmod(d, 02775);
 	return d;
 }
 

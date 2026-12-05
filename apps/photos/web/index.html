@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>Photos on your OpenFrame</title>
+<style>
+:root { --bg: #131920; --card: #1c242c; --text: #e8edf2; --dim: #8b97a3; --accent: #3d9be9; --grey: #3a4a5a; --danger: #b3403a; --warn: #f2b33d; }
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif; }
+header { position: sticky; top: 0; z-index: 2; background: var(--bg); display: flex; align-items: center; gap: 10px; padding: 12px 16px; flex-wrap: wrap; }
+h1 { font-size: 24px; font-weight: 600; margin: 0; flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button, .btn { font: inherit; color: var(--text); background: var(--grey); border: 0; border-radius: 10px; padding: 10px 16px; min-height: 44px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
+button.main { background: var(--accent); }
+button.danger { background: var(--danger); }
+button:disabled { opacity: .4; cursor: default; }
+main { padding: 4px 16px 40px; }
+.note { color: var(--dim); }
+.warn { color: var(--warn); }
+.albums { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 18px; }
+.album { cursor: pointer; }
+.album .name { margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.album .count { color: var(--dim); font-size: 14px; }
+.sq { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; background: var(--card); display: block; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px; }
+.tile { position: relative; cursor: pointer; }
+.tile .tick { position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; border-radius: 50%; border: 2px solid #fff; background: rgba(0, 0, 0, .35); display: none; }
+.selecting .tile .tick { display: block; }
+.tile.sel .tick { background: var(--accent); }
+.tile.sel img { outline: 4px solid var(--accent); outline-offset: -4px; }
+.tile .under { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin: 4px 0 10px; font-size: 14px; color: var(--dim); }
+.tile .under button { min-height: 36px; padding: 6px 12px; font-size: 14px; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 4px 0 16px; }
+.bar { height: 8px; background: var(--grey); border-radius: 4px; overflow: hidden; margin: 8px 0 4px; }
+.bar div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+#status { padding: 0 16px; }
+#login { max-width: 380px; margin: 12vh auto 0; padding: 0 20px; text-align: center; }
+#login h1 { white-space: normal; margin-bottom: 8px; }
+#pin { font: 32px/1 ui-monospace, Menlo, monospace; letter-spacing: 10px; text-align: center; width: 100%; padding: 14px; margin: 16px 0 8px; border-radius: 10px; border: 0; background: var(--card); color: var(--text); }
+#login button { width: 100%; justify-content: center; }
+#view { position: fixed; inset: 0; background: #000; display: none; z-index: 5; align-items: center; justify-content: center; }
+#view.on { display: flex; }
+#view img { max-width: 100%; max-height: 100%; }
+#view .top { position: absolute; top: 0; left: 0; right: 0; display: flex; gap: 10px; padding: 12px; background: linear-gradient(rgba(0, 0, 0, .65), transparent); }
+.drop main { outline: 3px dashed var(--accent); outline-offset: -6px; }
+.hide { display: none !important; }
+.empty { text-align: center; padding: 48px 16px; }
+.foot { margin-top: 36px; padding-top: 16px; border-top: 1px solid var(--grey); }
+</style>
+</head>
+<body>
+<div id="login" class="hide">
+	<h1>Photos on your OpenFrame</h1>
+	<p class="note">Enter the PIN on your OpenFrame's screen. To see it, open Photos there and tap the button at the top right.</p>
+	<form id="loginform">
+		<input id="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*" aria-label="PIN">
+		<p id="loginerror" class="warn"></p>
+		<button class="main">Connect</button>
+	</form>
+</div>
+<div id="app" class="hide">
+	<header id="head"></header>
+	<div id="status" class="hide"><div id="statustext"></div><div class="bar"><div id="statusbar"></div></div></div>
+	<main id="main"></main>
+</div>
+<div id="view"><img id="viewimg" alt=""><div class="top"><button id="viewclose">Close</button><span style="flex: 1"></span><a id="viewsave" class="btn" download>Download</a></div></div>
+<input type="file" id="files" multiple accept="image/jpeg,image/png" class="hide">
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const enc = encodeURIComponent;
+let state = null;      // albums, photos in no album, how many deleted, whether deleting on the OpenFrame asks for a PIN
+let at = null;         // what's shown: null the albums, "" photos in no album, a name an album, true recently deleted
+let photos = [];
+let chosen = new Set();
+let selecting = false;
+let sending = false;
+
+function el(tag, props, ...kids) {
+	const e = document.createElement(tag);
+	for (const k in props || {}) {
+		if (k === "onclick") e.onclick = props[k];
+		else if (k === "cls") e.className = props[k];
+		else if (k === "text") e.textContent = props[k];
+		else e.setAttribute(k, props[k]);
+	}
+	for (const c of kids) if (c) e.append(c);
+	return e;
+}
+function count(n) { return n === 1 ? "1 photo" : n + " photos"; }
+function albumName(a) { return a === "" ? "Photos in no album" : a; }
+function thumbUrl(album, name) { return "/api/thumb?album=" + enc(album) + "&name=" + enc(name); }
+
+async function api(path, method) {
+	const r = await fetch(path, { method: method || "GET", headers: { "X-Photos": "1" }, credentials: "same-origin", cache: "no-store" });
+	if (r.status === 401) { showLogin(""); throw new Error("not connected"); }
+	return r;
+}
+
+/* ---- connecting ---- */
+
+function showLogin(msg) {
+	$("app").classList.add("hide");
+	$("login").classList.remove("hide");
+	$("loginerror").textContent = msg;
+	$("pin").value = "";
+}
+async function login(pin) {
+	let r;
+	try {
+		r = await fetch("/api/login", { method: "POST", headers: { "X-Photos": "1", "Content-Type": "application/x-www-form-urlencoded" }, body: "pin=" + enc(pin) });
+	} catch (e) { showLogin("We couldn't reach your OpenFrame. Please check you're on the same network as it."); return; }
+	if (r.ok) { $("login").classList.add("hide"); $("app").classList.remove("hide"); at = null; await load(); return; }
+	const j = await r.json().catch(() => ({}));
+	showLogin(j.error === "paused" ? "That was wrong a few times, so please wait half a minute and try again."
+		: j.error === "closed" ? "Open Photos on your OpenFrame and tap the button at the top right, then enter the PIN it shows."
+		: "That's not the PIN on your OpenFrame's screen. Please check it and try again.");
+}
+$("loginform").onsubmit = e => { e.preventDefault(); login($("pin").value.trim()); };
+
+/* ---- what's shown ---- */
+
+async function load() {
+	state = await (await api("/api/state")).json();
+	if (at !== null && at !== true) {
+		const r = await api("/api/photos?album=" + enc(at));
+		if (r.ok) photos = (await r.json()).photos;
+		else { at = null; photos = []; }
+	}
+	render();
+}
+
+function header(title, back, ...buttons) {
+	const h = $("head");
+	h.replaceChildren();
+	if (back) h.append(el("button", { onclick: back, text: "‹ Albums" }));
+	h.append(el("h1", { text: title }));
+	for (const b of buttons) if (b) h.append(b);
+}
+
+function render() {
+	if (at === true) return renderDeleted();
+	if (at === null) return renderAlbums();
+	renderAlbum();
+}
+
+function renderAlbums() {
+	selecting = false;
+	header("Photos", null,
+		el("button", { cls: "main", text: "New album", onclick: newAlbum }),
+		el("button", { text: "Disconnect", onclick: logout }));
+	const m = $("main");
+	m.replaceChildren();
+	const list = state.albums.slice();
+	if (state.loose.count) list.push({ name: "", count: state.loose.count, cover: state.loose.cover });
+	if (!list.length) m.append(el("div", { cls: "empty" }, el("p", { text: "There are no photos on your OpenFrame yet." }), el("p", { cls: "note", text: "Make an album, then add photos to it." })));
+	const g = el("div", { cls: "albums" });
+	for (const a of list) {
+		const img = a.cover ? el("img", { cls: "sq", loading: "lazy", alt: "", src: thumbUrl(a.name, a.cover) }) : el("div", { cls: "sq" });
+		g.append(el("div", { cls: "album", onclick: () => { at = a.name; chosen.clear(); load(); window.scrollTo(0, 0); } },
+			img, el("div", { cls: "name", text: albumName(a.name) }), el("div", { cls: "count", text: count(a.count) })));
+	}
+	m.append(g);
+	const foot = el("div", { cls: "foot" });
+	if (state.deleted) foot.append(el("div", { cls: "row" }, el("button", { text: "Recently deleted (" + state.deleted + ")", onclick: () => { at = true; renderDeleted(); } })));
+	if (state.pin) foot.append(el("div", { cls: "row" }, el("span", { cls: "note", text: "Deleting photos on the OpenFrame asks for a PIN." }), el("button", { text: "Forget that PIN", onclick: forgetPin })));
+	foot.append(el("p", { cls: "note", text: "Albums are folders on the OpenFrame. JPEG and PNG photos are shown, and photos from an iPhone are sent as JPEG." }));
+	m.append(foot);
+}
+
+function renderAlbum() {
+	const add = el("button", { cls: "main", text: "Add photos", onclick: () => $("files").click() });
+	if (selecting) header(chosen.size === 1 ? "1 chosen" : chosen.size + " chosen", null,
+		el("button", { text: "Choose all", onclick: () => { photos.forEach(p => chosen.add(p.name)); renderAlbum(); } }),
+		el("button", { text: "Cancel", onclick: () => { selecting = false; chosen.clear(); renderAlbum(); } }),
+		el("button", { cls: "danger", text: "Delete", onclick: deleteChosen }));
+	else header(albumName(at), () => { at = null; render(); }, add, photos.length ? el("button", { text: "Choose", onclick: () => { selecting = true; renderAlbum(); } }) : null);
+	add.disabled = sending;
+	const m = $("main");
+	m.replaceChildren();
+	if (!photos.length) m.append(el("div", { cls: "empty" }, el("p", { text: "There are no photos in this album yet." }), el("p", { cls: "note", text: "Tap Add photos, or drop some here from your computer." })));
+	const g = el("div", { cls: "grid" + (selecting ? " selecting" : "") });
+	for (const p of photos) {
+		const t = el("div", { cls: "tile" + (chosen.has(p.name) ? " sel" : "") }, el("img", { cls: "sq", loading: "lazy", alt: "", src: thumbUrl(at, p.name) }), el("div", { cls: "tick" }));
+		t.onclick = () => {
+			if (!selecting) return show("/api/photo?album=" + enc(at) + "&name=" + enc(p.name), p.name);
+			chosen.has(p.name) ? chosen.delete(p.name) : chosen.add(p.name);
+			renderAlbum();
+		};
+		g.append(t);
+	}
+	m.append(g);
+	m.append(el("p", { cls: "note", text: count(photos.length) + (at ? ", in the album " + at + "." : ", in no album.") }));
+	if (at && !selecting) m.append(el("div", { cls: "foot" }, el("button", { cls: "danger", text: "Delete this album", onclick: deleteAlbum })));
+}
+
+function renderDeleted() {
+	header("Recently deleted", () => { at = null; load(); }, el("button", { cls: "danger", text: "Delete all for good", onclick: forgetAll }));
+	const m = $("main");
+	m.replaceChildren(el("p", { cls: "note", text: "Photos deleted in the last 30 days, from here or on the OpenFrame. After that they're gone for good." }));
+	api("/api/deleted").then(r => r.json()).then(j => {
+		if (!j.items.length) { m.append(el("div", { cls: "empty" }, el("p", { text: "Nothing's been deleted." }))); return; }
+		const g = el("div", { cls: "grid" });
+		for (const it of j.items) {
+			const days = Math.max(0, 30 - Math.floor((Date.now() / 1000 - it.when) / 86400));
+			const restore = el("button", { text: "Restore" });
+			restore.onclick = async e => { e.stopPropagation(); restore.disabled = true; await api("/api/restore?id=" + enc(it.id), "POST"); renderDeleted(); };
+			g.append(el("div", { cls: "tile", title: albumName(it.album) + " / " + it.name },
+				el("img", { cls: "sq", loading: "lazy", alt: "", src: "/api/thumb?deleted=" + enc(it.id) }),
+				el("div", { cls: "under" }, el("span", { text: days === 1 ? "1 day left" : days + " days left" }), restore)));
+		}
+		m.append(g);
+	});
+}
+
+function show(url, name) {
+	$("viewimg").src = url;
+	$("viewsave").href = url;
+	$("viewsave").setAttribute("download", name);
+	$("view").classList.add("on");
+}
+$("viewclose").onclick = () => { $("view").classList.remove("on"); $("viewimg").removeAttribute("src"); };
+
+/* ---- changes ---- */
+
+async function newAlbum() {
+	const name = (prompt("A name for the new album:") || "").trim();
+	if (!name) return;
+	if (name.startsWith(".") || name.includes("/") || name.length > 100) { alert("Album names can't start with a dot or have a slash in them."); return; }
+	await api("/api/album?name=" + enc(name), "POST");
+	at = name;
+	photos = [];
+	await load();
+}
+
+async function deleteChosen() {
+	const names = [...chosen];
+	if (!names.length) return;
+	if (!confirm("Delete " + count(names.length) + "? You can restore them from Recently deleted for 30 days.")) return;
+	for (const n of names) await api("/api/delete?album=" + enc(at) + "&name=" + enc(n), "POST");
+	chosen.clear();
+	selecting = false;
+	await load();
+}
+
+async function deleteAlbum() {
+	if (!confirm("Delete the album " + at + " and its " + count(photos.length) + "? You can restore them from Recently deleted for 30 days.")) return;
+	await api("/api/delete-album?album=" + enc(at), "POST");
+	at = null;
+	await load();
+}
+
+async function forgetAll() {
+	if (!confirm("Delete all of these for good? You won't be able to restore them.")) return;
+	await api("/api/forget", "POST");
+	renderDeleted();
+}
+
+async function forgetPin() {
+	if (!confirm("Forget the PIN for deleting on the OpenFrame? The next person to delete a photo there will choose a new one.")) return;
+	await api("/api/forget-pin", "POST");
+	await load();
+}
+
+async function logout() {
+	await api("/api/logout", "POST").catch(() => {});
+	showLogin("You've disconnected. Enter the PIN again to carry on.");
+}
+
+/* ---- sending photos ---- */
+
+function status(text, part) {
+	$("status").classList.toggle("hide", text === null);
+	if (text !== null) $("statustext").textContent = text;
+	$("statusbar").style.width = Math.round((part || 0) * 100) + "%";
+}
+
+function sendOne(file, album, done) {
+	return new Promise(resolve => {
+		const x = new XMLHttpRequest();
+		x.open("POST", "/api/upload?album=" + enc(album) + "&name=" + enc(file.name));
+		x.setRequestHeader("X-Photos", "1");
+		x.setRequestHeader("X-Modified", String(file.lastModified || ""));
+		x.upload.onprogress = e => done(e.loaded);
+		x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch (e) {} resolve({ status: x.status, body: j }); };
+		x.onerror = () => resolve({ status: 0, body: {} });
+		x.send(file);
+	});
+}
+
+async function send(files) {
+	files = [...files].filter(f => f.size > 0);
+	if (!files.length || sending || at === null || at === true) return;
+	sending = true;
+	render();
+	const album = at, total = files.reduce((t, f) => t + f.size, 0);
+	let sent = 0, ok = 0, there = 0, wrong = 0, problem = "";
+	for (let i = 0; i < files.length && !problem; i++) {
+		status("Sending " + (i + 1) + " of " + files.length + "...", sent / total);
+		const r = await sendOne(files[i], album, n => status("Sending " + (i + 1) + " of " + files.length + "...", (sent + n) / total));
+		sent += files[i].size;
+		if (r.status === 200 && r.body.skipped) there++;
+		else if (r.status === 200) ok++;
+		else if (r.status === 415) wrong++;
+		else if (r.status === 507) problem = "Your OpenFrame is full, so we stopped.";
+		else if (r.status === 401) { sending = false; status(null); showLogin("You were disconnected. Enter the PIN again to carry on."); return; }
+		else problem = "Something went wrong sending " + files[i].name + ", so we stopped.";
+	}
+	sending = false;
+	let s = "Sent " + count(ok) + ".";
+	if (there) s += " " + (there === 1 ? "1 was" : there + " were") + " there already.";
+	if (wrong) s += " " + (wrong === 1 ? "1 wasn't a JPEG or PNG photo" : wrong + " weren't JPEG or PNG photos") + ", so " + (wrong === 1 ? "it wasn't" : "they weren't") + " sent.";
+	status(problem ? problem + " " + s : s, problem ? 0 : 1);
+	if (problem) $("statustext").className = "warn"; else $("statustext").className = "";
+	await load();
+}
+
+$("files").onchange = () => { const f = $("files").files; send(f).then(() => { $("files").value = ""; }); };
+document.addEventListener("dragover", e => { if (at !== null && at !== true) { e.preventDefault(); document.body.classList.add("drop"); } });
+document.addEventListener("dragleave", e => { if (!e.relatedTarget) document.body.classList.remove("drop"); });
+document.addEventListener("drop", e => { document.body.classList.remove("drop"); if (at !== null && at !== true) { e.preventDefault(); send(e.dataTransfer.files); } });
+
+/* ---- starting: the PIN from the QR code (after the #, which never reaches the network), or asked for ---- */
+
+(async () => {
+	const m = location.hash.match(/pin=(\d{6})/);
+	if (m) { history.replaceState(null, "", "/"); await login(m[1]); return; }
+	try {
+		const r = await fetch("/api/state", { headers: { "X-Photos": "1" }, cache: "no-store" });
+		if (r.ok) { state = await r.json(); $("app").classList.remove("hide"); render(); return; }
+	} catch (e) {}
+	showLogin("");
+})();
+</script>
+</body>
+</html>

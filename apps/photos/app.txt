@@ -1,9 +1,9 @@
-# Photos, as the interface shows and runs it: the owner's photos in the OpenFrame's own storage, as albums, with importing from and exporting to a USB stick. A Wayland program of its own, drawn in software. It can be the screensaver too, a slideshow: started as one with --screensaver, or, running already, told it's become one (SIGUSR1) and that it's over (SIGUSR2). It needs the owner's files (media), and nothing else: no network, no sound.
+# Photos, as the interface shows and runs it: the owner's photos in the OpenFrame's own storage, as albums, with importing from and exporting to a USB stick, and a page where a phone or computer sends and deletes them. Drawn in software. It can be the screensaver too, a slideshow: started as one with --screensaver, or told it's become one (SIGUSR1) and that it's over (SIGUSR2). It needs the owner's files (media) and the network, for its page (port 8088, only while asked for). No sound.
 name=Photos
 exec=/usr/lib/ofapp-photos/photos
 icon=images
 color=e0559a
-allow=media
+allow=media network
 screensaver=yes
 screensaver.args=--screensaver
 option.shuffle=Shuffle the slideshow

@@ -62,6 +62,8 @@ static uint64_t fnv(const char *s, off_t size, time_t mtime) {
 	return h;
 }
 
+uint64_t photo_key(const char *rel, off_t size, time_t mtime) { return fnv(rel, size, mtime); }
+
 void lib_init(const char *root, const char *home) {
 	snprintf(lib.root, sizeof lib.root, "%s", root);
 	snprintf(thumbdir, sizeof thumbdir, "%s/thumbs", home);
@@ -306,6 +308,8 @@ static void post(struct result *r) {
 }
 
 static void thumb_file(uint64_t key, char *buf, size_t n) { snprintf(buf, n, "%s/%016llx.jpg", thumbdir, (unsigned long long)key); }
+// (the page's are bigger, with a suffix: "-w")
+void thumb_path(uint64_t key, const char *suffix, char *buf, size_t n) { snprintf(buf, n, "%s/%016llx%s.jpg", thumbdir, (unsigned long long)key, suffix); }
 
 static void *worker(void *arg) {
 	for (;;) {

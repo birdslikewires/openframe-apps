@@ -28,6 +28,7 @@
 #include <unistd.h>
 
 #include "photos.h"
+#include "qrcodegen.h"
 
 #ifndef SHAREDIR
 #define SHAREDIR "/usr/share/ofapp-photos"
@@ -35,6 +36,8 @@
 #define C_WARN 0xf2b33d
 #define C_PRESSED_BTN 0x2a6fa8 // the accent, darkened as a pressed button is
 #define C_PRESSED_GREY 0x2b3743
+#define C_DANGER 0xb3403a
+#define C_PRESSED_DANGER 0x8c322d
 
 char home_dir[256];
 bool debug;
@@ -71,7 +74,7 @@ static double ease_io(double t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * 
 
 /* ---- screens ---- */
 
-enum { S_ALBUMS, S_ALBUM, S_VIEW, S_PICK, S_IMPORT, S_EXPORT };
+enum { S_ALBUMS, S_ALBUM, S_VIEW, S_PICK, S_IMPORT, S_EXPORT, S_REMOTE };
 static int screen = S_ALBUMS;
 static bool need_frame = true;
 
@@ -83,13 +86,40 @@ static int grid_n;
 
 static void redraw(void) { need_frame = true; }
 
+// Choosing photos in an album, to delete them: by key, which a scan keeps
+static bool choosing;
+static uint64_t *chosen;
+static int n_chosen, cap_chosen;
+static bool is_chosen(uint64_t k) { for (int i = 0; i < n_chosen; i++) if (chosen[i] == k) return true; return false; }
+static void choose_toggle(uint64_t k) {
+	for (int i = 0; i < n_chosen; i++) if (chosen[i] == k) { chosen[i] = chosen[--n_chosen]; return; }
+	if (n_chosen == cap_chosen) {
+		int cap = cap_chosen ? cap_chosen * 2 : 64;
+		uint64_t *nc = realloc(chosen, (size_t)cap * sizeof *nc);
+		if (!nc) return;
+		chosen = nc;
+		cap_chosen = cap;
+	}
+	chosen[n_chosen++] = k;
+}
+
+// The PIN pad deleting asks for (stage 0), or chooses one with (1, then 2 to make sure)
+static struct {
+	bool on;
+	int stage, nd, wrong;
+	char d[5], first[5], msg[120];
+	uint64_t *keys;
+	int n;
+	uint64_t paused_till;
+} dlg;
+
 /* ---- scrolling, as the interface does it ---- */
 
 struct scroller {
 	double pos, max;
 	struct { double from, to; uint64_t t0; int ms; bool on; } anim;
 };
-static struct scroller sc[6]; // one a screen
+static struct scroller sc[7]; // one a screen
 
 static double sc_pos(struct scroller *s) {
 	if (!s->anim.on) return s->pos;
@@ -113,7 +143,7 @@ static void sc_limit(struct scroller *s, double content_h, double view_h) {
 
 /* ---- what's touched: the targets the last frame drew ---- */
 
-enum { T_NONE, T_BACK, T_ALBUM, T_PHOTO, T_IMPORT, T_EXPORT, T_PICK, T_DO_ALL, T_DO_ONE, T_TOGGLE };
+enum { T_NONE, T_BACK, T_ALBUM, T_PHOTO, T_IMPORT, T_EXPORT, T_PICK, T_DO_ALL, T_DO_ONE, T_TOGGLE, T_REMOTE, T_DISCONNECT, T_CHOOSE, T_CHOOSE_ALL, T_CHOOSE_END, T_DELETE, T_KEY, T_SCRIM };
 struct target { int x, y, w, h, id, arg; };
 static struct target targets[256];
 static int n_targets;
@@ -139,11 +169,11 @@ static int button_w(const char *label) {
 	int w = text_width(F20, label) + 2 * BTN_PAD;
 	return w < BTN_MIN ? BTN_MIN : w;
 }
-// role: 0 main (accent), 1 other (grey); returns its width
+// role: 0 main (accent), 1 other (grey), 2 deleting (red); returns its width
 static int button(uint32_t *fb, int x, int y, const char *label, int role, int id, int arg) {
 	int w = button_w(label);
 	bool p = is_pressed(id, arg);
-	uint32_t c = role == 0 ? (p ? C_PRESSED_BTN : C_ACCENT) : (p ? C_PRESSED_GREY : C_GREY);
+	uint32_t c = role == 0 ? (p ? C_PRESSED_BTN : C_ACCENT) : role == 2 ? (p ? C_PRESSED_DANGER : C_DANGER) : (p ? C_PRESSED_GREY : C_GREY);
 	fill_round(fb, x, y, w, BTN_H, radius(BTN_H), c, 255);
 	text(fb, F20, label, x + (w - text_width(F20, label)) / 2, y + BTN_H / 2, C_TEXT, 0, 0, H);
 	target(x, y, w, BTN_H, id, arg);
@@ -472,7 +502,9 @@ static void draw_view(uint32_t *fb) {
 		if (view_at >= 0 && view_at < grid_n) {
 			char d[64];
 			date_text(lib.photos[grid[view_at]].date, d, sizeof d);
-			text_right(fb, F20, d, W - MARGIN, HEAD_Y + BTN_H / 2, C_TEXT);
+			int dw = button_w("Delete");
+			button(fb, W - MARGIN - dw, HEAD_Y, "Delete", 2, T_DELETE, 0);
+			text_right(fb, F20, d, W - MARGIN - dw - 24, HEAD_Y + BTN_H / 2, C_TEXT);
 		}
 	}
 }
@@ -566,19 +598,26 @@ static void draw_albums(uint32_t *fb) {
 	fill(fb, 0, 0, W, CLIP_TOP, C_BG);
 	draw_header_title(fb, "Photos", MARGIN, 300);
 	int right = W - MARGIN;
+	if (!job_on) { // a phone or computer: an icon button
+		bool p = is_pressed(T_REMOTE, 0);
+		fill_round(fb, right - BTN_H, HEAD_Y, BTN_H, BTN_H, radius(BTN_H), p ? C_PRESSED_GREY : C_GREY, 255);
+		icon(fb, ICON24, "monitor-smartphone", right - BTN_H + 12, HEAD_Y + BTN_H / 2, C_TEXT);
+		target(right - BTN_H, HEAD_Y, BTN_H, BTN_H, T_REMOTE, 0);
+		right -= BTN_H + 20;
+	}
 	if (n_sticks && !job_on) {
 		int we = lib.n ? button_w("Export") : 0, wi = button_w("Import");
 		if (we) { button(fb, right - we, HEAD_Y, "Export", 1, T_EXPORT, 0); right -= we + 20; }
 		button(fb, right - wi, HEAD_Y, "Import", 1, T_IMPORT, 0);
 	} else if (!job_on && lib.n) {
-		text_right(fb, F14, "Plug in a USB stick to import or export photos.", W - MARGIN, HEAD_Y + BTN_H / 2, C_DIM);
+		text_right(fb, F14, "Plug in a USB stick to import or export photos.", right, HEAD_Y + BTN_H / 2, C_DIM);
 	}
 	if (!lib.n) { // nothing yet
 		icon(fb, ICON40, "images", W / 2 - 20, 190, C_DIM);
 		const char *t = "No photos yet";
 		text(fb, F28, t, (W - text_width(F28, t)) / 2, 250, C_TEXT, 0, 0, H);
 		const char *h = n_sticks ? "Tap Import to bring in the photos on the USB stick. Each folder on it becomes an album."
-		                         : "Plug in a USB stick with photos on it, and we'll bring them in. Each folder on it becomes an album.";
+		                         : "Plug in a USB stick with photos on it, and we'll bring them in. Or send them from a phone or computer, with the button at the top right.";
 		text_wrap_centred(fb, F20, h, (W - 560) / 2, 300, 560, 28, C_DIM);
 	}
 }
@@ -594,6 +633,20 @@ static void draw_album(uint32_t *fb) {
 		int x = MARGIN + (k % COLS) * (THUMB + GAP), y = TOP + (k / COLS) * PHOTO_ROW - off;
 		if (y >= H) break;
 		thumb_at(fb, grid[k], x, y);
+		if (choosing && y + THUMB > CLIP_TOP) { // a ring, filled once it's chosen
+			bool on = is_chosen(lib.photos[grid[k]].key);
+			if (on) { // and a frame
+				fill(fb, x, y < CLIP_TOP ? CLIP_TOP : y, 4, y + THUMB - (y < CLIP_TOP ? CLIP_TOP : y), C_ACCENT);
+				fill(fb, x + THUMB - 4, y < CLIP_TOP ? CLIP_TOP : y, 4, y + THUMB - (y < CLIP_TOP ? CLIP_TOP : y), C_ACCENT);
+				if (y >= CLIP_TOP) fill(fb, x, y, THUMB, 4, C_ACCENT);
+				fill(fb, x, y + THUMB - 4, THUMB, 4, C_ACCENT);
+			}
+			if (y + 6 >= CLIP_TOP) {
+				fill_round(fb, x + THUMB - 34, y + 8, 26, 26, 13, 0xffffff, 255);
+				fill_round(fb, x + THUMB - 32, y + 10, 22, 22, 11, on ? C_ACCENT : 0x202830, on ? 255 : 200);
+				if (on) icon(fb, ICON24, "check", x + THUMB - 33, y + 21, 0xffffff);
+			}
+		}
 		if (is_pressed(T_PHOTO, k)) {
 			int y0 = y < CLIP_TOP ? CLIP_TOP : y;
 			fill_round(fb, x, y0, THUMB, y + THUMB - y0, 0, 0xffffff, 51);
@@ -602,12 +655,24 @@ static void draw_album(uint32_t *fb) {
 		if (y + THUMB > CLIP_TOP) target(x, ty, THUMB, y + THUMB - ty, T_PHOTO, k);
 	}
 	fill(fb, 0, 0, W, CLIP_TOP, C_BG);
+	if (choosing) { // Cancel, how many, Choose all and Delete
+		int cw = button(fb, BACK_X, HEAD_Y, "Cancel", 1, T_CHOOSE_END, 0);
+		char t[32];
+		snprintf(t, sizeof t, n_chosen == 1 ? "1 chosen" : "%d chosen", n_chosen);
+		int dw = button_w("Delete"), aw = button_w("Choose all");
+		draw_header_title(fb, t, BACK_X + cw + 20, W - MARGIN - dw - aw - 40 - (BACK_X + cw + 20));
+		button(fb, W - MARGIN - dw - 20 - aw, HEAD_Y, "Choose all", 1, T_CHOOSE_ALL, 0);
+		if (n_chosen) button(fb, W - MARGIN - dw, HEAD_Y, "Delete", 2, T_DELETE, 0);
+		else fill_round(fb, W - MARGIN - dw, HEAD_Y, dw, BTN_H, radius(BTN_H), C_DANGER, 90), text(fb, F20, "Delete", W - MARGIN - dw + (dw - text_width(F20, "Delete")) / 2, HEAD_Y + BTN_H / 2, 0x8b97a3, 0, 0, H);
+		return;
+	}
 	back_button(fb, "Photos");
 	char count[32];
 	snprintf(count, sizeof count, grid_n == 1 ? "1 photo" : "%d photos", grid_n);
-	int cw = text_width(F16, count);
-	draw_header_title(fb, album_sel >= 0 ? lib.albums[album_sel].name : "All photos", BACK_X + BACK_W + 20, W - MARGIN - (BACK_X + BACK_W + 20) - cw - 20);
-	text_right(fb, F16, count, W - MARGIN, HEAD_Y + BTN_H / 2, C_DIM);
+	int cw = text_width(F16, count), bw = grid_n ? button_w("Choose") : 0;
+	draw_header_title(fb, album_sel >= 0 ? lib.albums[album_sel].name : "All photos", BACK_X + BACK_W + 20, W - MARGIN - (BACK_X + BACK_W + 20) - cw - bw - 40);
+	text_right(fb, F16, count, W - MARGIN - (bw ? bw + 20 : 0), HEAD_Y + BTN_H / 2, C_DIM);
+	if (bw) button(fb, W - MARGIN - bw, HEAD_Y, "Choose", 1, T_CHOOSE, 0);
 }
 
 /* ---- choosing a stick, importing, exporting ---- */
@@ -742,6 +807,195 @@ static void draw_export(uint32_t *fb) {
 	stick_header(fb, "Export to", running);
 }
 
+
+/* ---- a phone or computer: the address, the PIN and a QR code holding both ---- */
+
+static char remote_url[80];
+static bool remote_net, remote_failed, qr_ok;
+static uint8_t qr[qrcodegen_BUFFER_LEN_FOR_VERSION(10)];
+static int remote_conns = -1;
+
+static void remote_open(void) {
+	remote_failed = !web_start(wake_fd);
+	web_pin_open(true);
+	remote_net = web_address(remote_url, sizeof remote_url);
+	char pin[7], full[128];
+	web_pin(pin);
+	snprintf(full, sizeof full, "%s/#pin=%s", remote_url, pin);
+	uint8_t tmp[qrcodegen_BUFFER_LEN_FOR_VERSION(10)];
+	qr_ok = remote_net && qrcodegen_encodeText(full, tmp, qr, qrcodegen_Ecc_MEDIUM, 1, 10, qrcodegen_Mask_AUTO, true);
+	remote_conns = web_sessions();
+	screen = S_REMOTE;
+	pressed = -1;
+	redraw();
+}
+static void remote_close(void) { web_pin_open(false); }
+
+static void draw_remote(uint32_t *fb) {
+	back_button(fb, "Photos");
+	draw_header_title(fb, "Phone or computer", BACK_X + BACK_W + 20, W - MARGIN - (BACK_X + BACK_W + 20));
+	if (remote_failed) {
+		text_wrap(fb, F20, "We couldn't start the page for phones and computers. Please close Photos and open it again.", MARGIN, TOP + 30, W - 2 * MARGIN, 28, C_WARN, true);
+		return;
+	}
+	if (!remote_net || !qr_ok) {
+		icon(fb, ICON40, "wifi-off", W / 2 - 20, 190, C_DIM);
+		text_wrap_centred(fb, F20, "The OpenFrame isn't on a network. Once it's connected, in Settings under Network, the address to go to shows here.", (W - 560) / 2, 250, 560, 28, C_DIM);
+		return;
+	}
+	// the code, black on white, with its quiet border
+	int n = qrcodegen_getSize(qr), box = 232, scale = (box - 24) / n, size = n * scale, ox = MARGIN + (box - size) / 2, oy = TOP + 8 + (box - size) / 2;
+	fill_round(fb, MARGIN, TOP + 8, box, box, 10, 0xffffff, 255);
+	for (int y = 0; y < n; y++)
+		for (int x = 0; x < n; x++)
+			if (qrcodegen_getModule(qr, x, y)) fill(fb, ox + x * scale, oy + y * scale, scale, scale, 0x000000);
+	int cx = MARGIN + box + 36, cwid = W - MARGIN - cx;
+	char pin[7], ps[8];
+	web_pin(pin);
+	snprintf(ps, sizeof ps, "%.3s %.3s", pin, pin + 3);
+	text_wrap(fb, F20, "Scan the code with your phone's camera.", cx, TOP + 22, cwid, 28, C_TEXT, true);
+	text_wrap(fb, F16, "Or, on a computer on the same network, go to", cx, TOP + 80, cwid, 22, C_DIM, true);
+	text(fb, F28, remote_url + 7, cx, TOP + 118, C_TEXT, cwid, 0, H); // (without http://, which browsers add)
+	text(fb, F16, "and enter this PIN", cx, TOP + 158, C_DIM, cwid, 0, H);
+	text(fb, F28, ps, cx, TOP + 196, C_TEXT, cwid, 0, H);
+	int y = TOP + 262;
+	remote_conns = web_sessions();
+	if (remote_conns > 0) {
+		char t[64];
+		snprintf(t, sizeof t, remote_conns == 1 ? "A phone or computer is connected." : "%d phones or computers are connected.", remote_conns);
+		int dw = button_w("Disconnect");
+		text(fb, F20, t, MARGIN, y + BTN_H / 2, C_TEXT, W - 2 * MARGIN - dw - 20, 0, H);
+		button(fb, W - MARGIN - dw, y, "Disconnect", 1, T_DISCONNECT, 0);
+	} else text_wrap(fb, F16, "Once it's connected, you can leave this screen. It stays connected until it's been left for half an hour.", MARGIN, y + 12, W - 2 * MARGIN, 22, C_DIM, true);
+}
+
+/* ---- deleting on the OpenFrame: with the owner's PIN ---- */
+
+// The photos with these keys to .deleted (trash.c), then the library again; the viewer goes on to the next
+static void delete_now(uint64_t *keys, int n) {
+	uint64_t next = 0;
+	bool viewing = screen == S_VIEW;
+	if (viewing && view_at >= 0 && view_at < grid_n) {
+		if (view_at + 1 < grid_n) next = lib.photos[grid[view_at + 1]].key;
+		else if (view_at > 0) next = lib.photos[grid[view_at - 1]].key;
+	}
+	int done = 0;
+	for (int k = 0; k < n; k++)
+		for (int i = 0; i < lib.n; i++) {
+			if (lib.photos[i].key != keys[k]) continue;
+			char album[256], name[256];
+			const char *rel = lib.photos[i].rel, *slash = strchr(rel, '/');
+			snprintf(album, sizeof album, "%.*s", slash ? (int)(slash - rel) : 0, rel);
+			snprintf(name, sizeof name, "%s", slash ? slash + 1 : rel);
+			done += trash_photo(album, name);
+			break;
+		}
+	if (debug) fprintf(stderr, "photos: deleted %d of %d\n", done, n);
+	choosing = false;
+	n_chosen = 0;
+	rescan();
+	if (viewing && next && album_sel != -2) // (after_scan closed the viewer, as the photo shown has gone: the next one instead)
+		for (int g = 0; g < grid_n; g++) if (lib.photos[grid[g]].key == next) { view_open(g); break; }
+	redraw();
+}
+
+static void dlg_open(uint64_t *keys, int n) {
+	free(dlg.keys);
+	memset(&dlg, 0, sizeof dlg);
+	dlg.keys = malloc((size_t)n * sizeof *keys);
+	if (!dlg.keys) return;
+	memcpy(dlg.keys, keys, (size_t)n * sizeof *keys);
+	dlg.n = n;
+	char p[5];
+	dlg.stage = delete_pin_get(p) ? 0 : 1;
+	dlg.on = true;
+	pressed = -1;
+	redraw();
+}
+static void dlg_close(void) {
+	free(dlg.keys);
+	dlg.keys = NULL;
+	dlg.on = false;
+	redraw();
+}
+
+static void dlg_key(int k) { // 0-9, 10 rub out, 11 cancel
+	if (k == 11) { dlg_close(); return; }
+	if (now_ms() < dlg.paused_till) return;
+	if (k == 10) { if (dlg.nd) dlg.d[--dlg.nd] = 0; redraw(); return; }
+	if (dlg.nd >= 4) return;
+	dlg.d[dlg.nd++] = (char)('0' + k);
+	dlg.d[dlg.nd] = 0;
+	redraw();
+	if (dlg.nd < 4) return;
+	char p[5];
+	if (dlg.stage == 0) {
+		if (delete_pin_get(p) && !strcmp(p, dlg.d)) { uint64_t *keys = dlg.keys; int n = dlg.n; dlg.keys = NULL; dlg_close(); delete_now(keys, n); free(keys); return; }
+		if (++dlg.wrong >= 5) { dlg.wrong = 0; dlg.paused_till = now_ms() + 30000; snprintf(dlg.msg, sizeof dlg.msg, "That was wrong a few times. Please wait half a minute."); }
+		else snprintf(dlg.msg, sizeof dlg.msg, "That's not the PIN. Please try again.");
+	} else if (dlg.stage == 1) {
+		memcpy(dlg.first, dlg.d, 5);
+		dlg.stage = 2;
+		dlg.msg[0] = 0;
+	} else if (!strcmp(dlg.first, dlg.d)) {
+		delete_pin_set(dlg.d);
+		uint64_t *keys = dlg.keys;
+		int n = dlg.n;
+		dlg.keys = NULL;
+		dlg_close();
+		delete_now(keys, n);
+		free(keys);
+		return;
+	} else {
+		dlg.stage = 1;
+		snprintf(dlg.msg, sizeof dlg.msg, "Those didn't match. Please choose a PIN again.");
+	}
+	dlg.nd = 0;
+	memset(dlg.d, 0, sizeof dlg.d);
+}
+
+#define PAD_W 360
+#define PAD_H 416
+#define KEY_W 96
+#define KEY_H 52
+static void draw_dialog(uint32_t *fb) {
+	fill_round(fb, 0, 0, W, H, 0, 0x000000, 170);
+	target(0, 0, W, H, T_SCRIM, 0);
+	int x0 = (W - PAD_W) / 2, y0 = (H - PAD_H) / 2;
+	fill_round(fb, x0, y0, PAD_W, PAD_H, 18, C_CARD, 255);
+	char t[80];
+	if (dlg.stage == 0) snprintf(t, sizeof t, dlg.n == 1 ? "Delete this photo?" : "Delete these %d photos?", dlg.n);
+	else snprintf(t, sizeof t, dlg.stage == 1 ? "Choose a PIN for deleting" : "Enter the new PIN again");
+	text(fb, F20, t, x0 + (PAD_W - text_width(F20, t)) / 2, y0 + 30, C_TEXT, PAD_W - 32, 0, H);
+	const char *sub = dlg.msg[0] ? dlg.msg
+		: dlg.stage == 0 ? (dlg.n == 1 ? "Enter the PIN. You can restore it for 30 days, from a phone or computer." : "Enter the PIN. You can restore them for 30 days, from a phone or computer.")
+		: dlg.stage == 1 ? "We'll ask for it before photos are deleted here."
+		: "";
+	text_wrap_centred(fb, F14, sub, x0 + 24, y0 + 60, PAD_W - 48, 20, dlg.msg[0] ? C_WARN : C_DIM);
+	for (int i = 0; i < 4; i++) { // the digits so far
+		int cx = x0 + PAD_W / 2 - 66 + i * 44;
+		fill_round(fb, cx - 2, y0 + 112, 20, 20, 10, i < dlg.nd ? C_TEXT : 0x3a4a5a, 255);
+	}
+	bool paused = now_ms() < dlg.paused_till;
+	for (int r = 0; r < 4; r++)
+		for (int c = 0; c < 3; c++) {
+			int k = r < 3 ? r * 3 + c + 1 : c == 0 ? 11 : c == 1 ? 0 : 10;
+			int kx = x0 + (PAD_W - 3 * KEY_W - 20) / 2 + c * (KEY_W + 10), ky = y0 + 152 + r * (KEY_H + 10);
+			bool p = is_pressed(T_KEY, k);
+			if (k != 11) fill_round(fb, kx, ky, KEY_W, KEY_H, radius(KEY_H), p ? C_PRESSED_GREY : C_GREY, paused && k != 10 ? 110 : 255);
+			else if (p) fill_round(fb, kx, ky, KEY_W, KEY_H, radius(KEY_H), C_PRESSED_GREY, 255);
+			if (k == 10) icon(fb, ICON24, "delete", kx + KEY_W / 2 - 12, ky + KEY_H / 2, C_TEXT);
+			else {
+				char l[8];
+				snprintf(l, sizeof l, k == 11 ? "Cancel" : "%d", k);
+				int f = k == 11 ? F20 : F28;
+				text(fb, f, l, kx + (KEY_W - text_width(f, l)) / 2, ky + KEY_H / 2, C_TEXT, 0, 0, H);
+			}
+			target(kx, ky, KEY_W, KEY_H, T_KEY, k);
+		}
+	if (paused) redraw(); // (till the pause is over: kept up to date; cheap, as nothing else moves)
+}
+
 /* ---- the frame ---- */
 
 static bool moving(void) {
@@ -753,15 +1007,19 @@ static bool moving(void) {
 static void draw(uint32_t *fb) {
 	n_targets = 0;
 	if (saver) { draw_saver(fb); return; }
-	if (screen == S_VIEW) { draw_view(fb); return; }
-	fill(fb, 0, 0, W, H, C_BG);
-	switch (screen) {
-	case S_ALBUMS: draw_albums(fb); break;
-	case S_ALBUM: draw_album(fb); break;
-	case S_PICK: draw_pick(fb); break;
-	case S_IMPORT: draw_import(fb); break;
-	case S_EXPORT: draw_export(fb); break;
+	if (screen == S_VIEW) draw_view(fb);
+	else {
+		fill(fb, 0, 0, W, H, C_BG);
+		switch (screen) {
+		case S_ALBUMS: draw_albums(fb); break;
+		case S_ALBUM: draw_album(fb); break;
+		case S_PICK: draw_pick(fb); break;
+		case S_IMPORT: draw_import(fb); break;
+		case S_EXPORT: draw_export(fb); break;
+		case S_REMOTE: draw_remote(fb); break;
+		}
 	}
+	if (dlg.on) draw_dialog(fb);
 }
 
 /* ---- touch ---- */
@@ -821,11 +1079,28 @@ static void tap(struct target *t) {
 	case T_BACK:
 		if (job_on && !job.finished) return;
 		if (screen == S_VIEW) view_close();
-		else if (screen == S_ALBUM) { album_sel = -2; go(S_ALBUMS); }
+		else if (screen == S_ALBUM) { album_sel = -2; choosing = false; go(S_ALBUMS); }
+		else if (screen == S_REMOTE) { remote_close(); go(S_ALBUMS); }
 		else { if (job_on && job.finished) rescan_at = 1; job_on = false; go(S_ALBUMS); }
 		break;
 	case T_ALBUM: album_open(t->arg); break;
-	case T_PHOTO: view_open(t->arg); break;
+	case T_PHOTO:
+		if (choosing) { if (t->arg < grid_n) choose_toggle(lib.photos[grid[t->arg]].key); redraw(); }
+		else view_open(t->arg);
+		break;
+	case T_REMOTE: remote_open(); break;
+	case T_DISCONNECT: web_disconnect(); redraw(); break;
+	case T_CHOOSE: choosing = true; n_chosen = 0; redraw(); break;
+	case T_CHOOSE_END: choosing = false; n_chosen = 0; redraw(); break;
+	case T_CHOOSE_ALL:
+		for (int g = 0; g < grid_n; g++) if (!is_chosen(lib.photos[grid[g]].key)) choose_toggle(lib.photos[grid[g]].key);
+		redraw();
+		break;
+	case T_DELETE:
+		if (screen == S_VIEW && view_at >= 0 && view_at < grid_n) dlg_open(&lib.photos[grid[view_at]].key, 1);
+		else if (screen == S_ALBUM && n_chosen) dlg_open(chosen, n_chosen);
+		break;
+	case T_KEY: dlg_key(t->arg); break;
 	case T_IMPORT: to_stick_screen(S_IMPORT); break;
 	case T_EXPORT: to_stick_screen(S_EXPORT); break;
 	case T_PICK:
@@ -844,7 +1119,7 @@ static void tap(struct target *t) {
 	}
 }
 
-static bool scrolls(void) { return screen == S_ALBUMS || screen == S_ALBUM || screen == S_IMPORT || screen == S_EXPORT; }
+static bool scrolls(void) { return !dlg.on && (screen == S_ALBUMS || screen == S_ALBUM || screen == S_IMPORT || screen == S_EXPORT); }
 
 static void pointer(const struct pointer_ev *e) {
 	if (saver) return; // (the interface keeps touches from the screensaver)
@@ -870,7 +1145,7 @@ static void pointer(const struct pointer_ev *e) {
 	touch.y = y;
 	if (e->kind == 0) {
 		if (!touch.dragging) {
-			bool side = screen == S_VIEW && fabs(x - touch.x0) > DRAG_PX && !vanim.on;
+			bool side = screen == S_VIEW && !dlg.on && fabs(x - touch.x0) > DRAG_PX && !vanim.on;
 			bool down = scrolls() && fabs(y - touch.y0) > DRAG_PX;
 			if (side || down) {
 				touch.dragging = true;
@@ -945,6 +1220,7 @@ static void on_job_progress(void) {
 }
 
 int main(int argc, char **argv) {
+	umask(002); // (what's made in the owner's folder, the group media may change too; its folders get the setgid bit from theirs, as the sandbox won't let us set it)
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--screensaver")) started_as_saver = true;
 		else if (!strcmp(argv[i], "--shuffle")) shuffle_on = true;
@@ -982,7 +1258,8 @@ int main(int argc, char **argv) {
 		saver_start();
 		if (!ss_n) { usleep(400000); return 0; } // nothing to show: the interface's flip clock shows instead
 	}
-	uint64_t prune_at = now_ms() + 60000;
+	uint64_t prune_at = now_ms() + 60000, web_at = 0;
+	if (!started_as_saver) trash_purge(); // (what's been deleted 30 days)
 	struct { bool on; int frames; uint64_t t0, slowest; } mo = { 0 }; // (debug: how smoothly something moved)
 	int mfd = sticks_watch_fd();
 	for (;;) {
@@ -1021,6 +1298,11 @@ int main(int argc, char **argv) {
 			if (timeout < 0 || t < timeout) timeout = t;
 		}
 		if (!saver) { int t = prune_at > now ? (int)(prune_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
+		if (web_listening()) { // (now and then: who's still connected, and whether it can stop)
+			if (!web_at) web_at = now + 15000;
+			int t = web_at > now ? (int)(web_at - now) : 0;
+			if (timeout < 0 || t < timeout) timeout = t;
+		}
 		wl_before_poll();
 		struct pollfd p[5] = {
 			{ wl_fd(), POLLIN, 0 }, { wake_fd, POLLIN, 0 }, { sfd, POLLIN, 0 }, { lib_watch_fd(), POLLIN, 0 }, { mfd, POLLPRI, 0 },
@@ -1039,11 +1321,14 @@ int main(int argc, char **argv) {
 				redraw();
 			}
 			on_job_progress();
+			if (screen == S_REMOTE) redraw(); // (someone's connected, or gone)
 		}
 		if (p[2].revents & POLLIN) {
 			struct signalfd_siginfo si;
 			while (read(sfd, &si, sizeof si) == sizeof si) {
 				if (si.ssi_signo == SIGUSR1 && !saver) {
+					if (screen == S_REMOTE) { remote_close(); screen = S_ALBUMS; } // (the PIN's only taken while it shows)
+					if (dlg.on) dlg_close();
 					saver_was = screen;
 					saver_start();
 					// black now, whether or not the last frame's been shown (it's hidden till now)
@@ -1074,7 +1359,12 @@ int main(int argc, char **argv) {
 		}
 		now = now_ms();
 		if (rescan_at && now >= rescan_at && !(job_on && !job.finished)) { rescan_at = 0; rescan(); }
-		if (!saver && now >= prune_at) { prune_at = now + 3600000; thumbs_prune(); lib_save_index(); }
+		if (!saver && now >= prune_at) { prune_at = now + 3600000; thumbs_prune(); lib_save_index(); trash_purge(); }
+		if (web_at && now >= web_at) {
+			web_at = 0;
+			web_tick();
+			if (screen == S_REMOTE) redraw();
+		}
 		if (saver && ss_n == 0 && started_as_saver) break;
 	}
 	lib_save_index();
