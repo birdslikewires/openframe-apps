@@ -318,12 +318,14 @@ static void *worker(void *arg) {
 		pthread_mutex_unlock(&qlock);
 		struct result *r = calloc(1, sizeof *r);
 		char tf[400];
+		uint64_t t0 = now_ms();
 		if (r) {
 			r->kind = j->kind;
 			r->key = j->key;
 			switch (j->kind) {
 			case J_FULL:
 				r->ok = img_load_fit(j->path, W, H, &r->img);
+				if (debug) fprintf(stderr, "photos: full screen decoded in %llu ms\n", (unsigned long long)(now_ms() - t0));
 				break;
 			case J_THUMB:
 			case J_BACK:
@@ -335,6 +337,7 @@ static void *worker(void *arg) {
 				}
 				r->ok = img_load_square(j->path, THUMB, &r->img);
 				if (r->ok) jpeg_save(tf, &r->img, 85);
+				if (debug) fprintf(stderr, "photos: thumbnail made in %llu ms\n", (unsigned long long)(now_ms() - t0));
 				if (j->kind == J_BACK) img_free(&r->img); // (to disk only)
 				break;
 			case J_DATE: {

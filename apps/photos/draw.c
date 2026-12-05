@@ -220,6 +220,7 @@ int text_right(uint32_t *fb, int font, const char *s, int right, int cy, uint32_
 	return text(fb, font, s, right - w, cy, c, 0, 0, H);
 }
 
+static bool wrap_centred;
 int text_wrap(uint32_t *fb, int font, const char *s, int x, int cy, int w, int lh, uint32_t c, bool draw) {
 	char line[512];
 	int lines = 0;
@@ -240,12 +241,20 @@ int text_wrap(uint32_t *fb, int font, const char *s, int x, int cy, int w, int l
 		size_t n = (size_t)(end - s) < sizeof line - 1 ? (size_t)(end - s) : sizeof line - 1;
 		memcpy(line, s, n);
 		line[n] = 0;
-		if (draw && fb) text(fb, font, line, x, cy + lines * lh, c, 0, 0, H);
+		if (draw && fb) text(fb, font, line, wrap_centred ? x + (w - text_width(font, line)) / 2 : x, cy + lines * lh, c, 0, 0, H);
 		lines++;
 		s = end;
 		while (*s == ' ' || *s == '\n') s++;
 	}
 	return lines;
+}
+
+// The same, each line centred in w
+int text_wrap_centred(uint32_t *fb, int font, const char *s, int x, int cy, int w, int lh, uint32_t c) {
+	wrap_centred = true;
+	int n = text_wrap(fb, font, s, x, cy, w, lh, c, true);
+	wrap_centred = false;
+	return n;
 }
 
 uint32_t icon_cp(const char *name) {

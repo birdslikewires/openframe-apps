@@ -37,6 +37,7 @@
 #define C_PRESSED_GREY 0x2b3743
 
 char home_dir[256];
+bool debug;
 static bool shuffle_on, started_as_saver;
 static int wake_fd = -1; // the worker's and the jobs' way of waking the loop
 
@@ -459,6 +460,11 @@ static void draw_view(uint32_t *fb) {
 	if (dx < 0 && vslot[2].here) draw_pic(fb, &vslot[2].img, (int)dx + pitch);
 	if (dx > 0 && vslot[0].here) draw_pic(fb, &vslot[0].img, (int)dx - pitch);
 	if (!vslot[1].here && vslot[1].i >= 0 && fabs(dx) < 1) icon(fb, ICON40, "image", W / 2 - 20, H / 2, 0x3a444e);
+	if (vslot[1].here && !vslot[1].img.px && fabs(dx) < 1) { // (not a picture we can read)
+		icon(fb, ICON40, "image-off", W / 2 - 20, H / 2 - 20, C_DIM);
+		const char *t = "We can't show this photo.";
+		text(fb, F20, t, (W - text_width(F20, t)) / 2, H / 2 + 30, C_DIM, 0, 0, H);
+	}
 	target(0, 0, W, H, T_TOGGLE, 0);
 	if (overlay && !vanim.on && fabs(dx) < 1) {
 		fill_round(fb, 0, 0, W, HEAD_Y + BTN_H + 16, 0, 0, 150);
@@ -573,9 +579,7 @@ static void draw_albums(uint32_t *fb) {
 		text(fb, F28, t, (W - text_width(F28, t)) / 2, 250, C_TEXT, 0, 0, H);
 		const char *h = n_sticks ? "Tap Import to bring in the photos on the USB stick. Each folder on it becomes an album."
 		                         : "Plug in a USB stick with photos on it, and we'll bring them in. Each folder on it becomes an album.";
-		int lines = text_wrap(NULL, F20, h, 0, 0, 520, 28, 0, false);
-		(void)lines;
-		text_wrap(fb, F20, h, (W - 520) / 2, 300, 520, 28, C_DIM, true);
+		text_wrap_centred(fb, F20, h, (W - 560) / 2, 300, 560, 28, C_DIM);
 	}
 }
 
@@ -948,6 +952,9 @@ int main(int argc, char **argv) {
 	const char *h = getenv("HOME");
 	snprintf(home_dir, sizeof home_dir, "%s", h && h[0] ? h : "/tmp");
 	const char *root = getenv("PHOTOS_ROOT");
+	char dp[300];
+	snprintf(dp, sizeof dp, "%s/debug", home_dir);
+	debug = access(dp, F_OK) == 0;
 	// signals as events: told it's the screensaver (USR1) and that it's over (USR2), and asked to stop
 	sigset_t sigs;
 	sigemptyset(&sigs);
@@ -976,6 +983,7 @@ int main(int argc, char **argv) {
 		if (!ss_n) { usleep(400000); return 0; } // nothing to show: the interface's flip clock shows instead
 	}
 	uint64_t prune_at = now_ms() + 60000;
+	struct { bool on; int frames; uint64_t t0, slowest; } mo = { 0 }; // (debug: how smoothly something moved)
 	int mfd = sticks_watch_fd();
 	for (;;) {
 		// draw, if something's changed and the last frame's been shown
@@ -984,9 +992,24 @@ int main(int argc, char **argv) {
 			if (fb) {
 				need_frame = false;
 				if (screen != S_VIEW && !saver) thumb_want_clear(); // (only what's on screen now is asked for)
+				uint64_t d0 = now_ms();
 				draw(fb);
 				wl_frame_end(true);
-				if (moving()) need_frame = true;
+				bool m = moving();
+				if (m) need_frame = true;
+				if (debug) {
+					uint64_t d = now_ms() - d0;
+					if (m && !mo.on) { mo.on = true; mo.frames = 0; mo.t0 = d0; mo.slowest = 0; }
+					if (mo.on) {
+						mo.frames++;
+						if (d > mo.slowest) mo.slowest = d;
+						if (!m) {
+							uint64_t t = now_ms() - mo.t0;
+							fprintf(stderr, "photos: %s moved %d frames in %llu ms (%.1f a second), slowest drawn in %llu ms\n", saver ? "slideshow" : "screen", mo.frames, (unsigned long long)t, t ? mo.frames * 1000.0 / t : 0, (unsigned long long)mo.slowest);
+							mo.on = false;
+						}
+					}
+				}
 			}
 		}
 		int timeout = -1;

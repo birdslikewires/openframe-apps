@@ -55,6 +55,7 @@ int text(uint32_t *fb, int font, const char *s, int x, int cy, uint32_t c, int m
 int text_right(uint32_t *fb, int font, const char *s, int right, int cy, uint32_t c);
 // text wrapped to width w from x, the first line's middle at cy, lines lh apart; returns the lines drawn (draw false: only counts them)
 int text_wrap(uint32_t *fb, int font, const char *s, int x, int cy, int w, int lh, uint32_t c, bool draw);
+int text_wrap_centred(uint32_t *fb, int font, const char *s, int x, int cy, int w, int lh, uint32_t c);
 uint32_t icon_cp(const char *name);      // a Lucide glyph's codepoint (icons.h)
 
 /* ---- image.c: decoding, at the size it's needed ---- */
@@ -133,6 +134,7 @@ void export_start(struct job *j);
 
 /* ---- photos.c ---- */
 extern char home_dir[256];
+extern bool debug; // timings to stderr (the journal), while a file called debug is in the app's own folder
 uint64_t now_ms(void);
 
 #endif
