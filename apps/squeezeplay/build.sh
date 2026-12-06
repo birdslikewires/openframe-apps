@@ -12,6 +12,9 @@ fetch() { # name commit sha256
 fetch jivelite "$JIVELITE" "$JIVELITE_SHA256"
 fetch squeezelite "$SQUEEZELITE" "$SQUEEZELITE_SHA256"
 
+# power-on.patch: with the player off, a touch on JiveLite's screensaver shows its power button (as on a Squeezebox Touch), which only happens where JiveLite knows there's a touch screen. On a desktop it assumes there isn't, so the touch was taken and nothing came of it, leaving only a keyboard's power key or the server to turn the player on again.
+patch -d jivelite -p1 < "$RECIPE/power-on.patch"
+
 # The upstream Makefiles run without this build's own settings in their environment (JiveLite's would take SOURCES, which is where the source goes here, as its list of files).
 umake() { env -u SOURCES -u DESTDIR -u APPDIR -u SHAREDIR -u DOCDIR make "$@"; }
 
@@ -43,5 +46,5 @@ find "$DESTDIR$APPDIR" -type f \( -name '*.so' -o -path '*/bin/*' \) -exec strip
 	printf '\nLicense: GPL-3.0-or-later\n'; sed 's/^/ /; s/^ $/ ./' squeezelite/LICENSE.txt
 	printf ' .\n On Debian systems, the full text of the GPL is in /usr/share/common-licenses/GPL-3.\n'
 } > "$DESTDIR$DOCDIR/copyright"
-# squeezelite is GPL-3.0, so its source goes with it, and JiveLite's too, as they're one app
-cp jivelite.tar.gz squeezelite.tar.gz "$SOURCES/"
+# squeezelite is GPL-3.0, so its source goes with it, and JiveLite's too, as they're one app, with the patch JiveLite's built with
+cp jivelite.tar.gz squeezelite.tar.gz "$RECIPE/power-on.patch" "$SOURCES/"
