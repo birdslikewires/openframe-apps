@@ -39,7 +39,10 @@ main { padding: 4px 16px 40px; }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 4px 0 16px; }
 .bar { height: 8px; background: var(--grey); border-radius: 4px; overflow: hidden; margin: 8px 0 4px; }
 .bar div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
-.room { display: inline-block; min-width: 180px; max-width: 100%; background: var(--card); border-radius: 12px; padding: 10px 12px 12px; margin: 0 0 0 auto; font-size: 14px; color: var(--dim); }
+.room { display: inline-block; min-width: 180px; max-width: 100%; background: var(--card); border-radius: 12px; padding: 10px 12px 12px; margin: 0; font-size: 14px; color: var(--dim); }
+.roomrow { justify-content: space-between; } /* (the room on the right, as on the OpenFrame's screen, but on the left once it's wrapped under Recently deleted) */
+.room:only-child { margin-left: auto; }
+@media (max-width: 480px) { .room:only-child { margin-left: 0; } }
 .room .bar { margin: 8px 0 0; }
 .room.full .bar div { background: var(--warn); }
 .room.full .line { color: var(--warn); }
@@ -193,7 +196,7 @@ function renderAlbums() {
 	}
 	m.append(g);
 	const foot = el("div", { cls: "foot" });
-	foot.append(el("div", { cls: "row" }, // (the room on the right, as on the OpenFrame's screen)
+	foot.append(el("div", { cls: "row roomrow" },
 		state.deleted ? el("button", { text: "Recently deleted (" + state.deleted + ")", onclick: () => { at = true; renderDeleted(); } }) : null,
 		state.free >= 0 && state.total > 0 ? el("div", { cls: "room" }, el("div", { cls: "line" }), el("div", { cls: "bar" }, el("div"))) : null));
 	foot.append(el("p", { cls: "note", text: "Photos are stored on the OpenFrame at the size of the screen, so hold on to your originals." }));
