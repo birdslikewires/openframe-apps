@@ -197,7 +197,7 @@ function renderAlbum() {
 	}
 	m.append(g);
 	m.append(el("p", { cls: "note", text: count(photos.length) + (at ? ", in the album " + at + "." : ", in no album.") }));
-	if (at && !selecting) m.append(el("div", { cls: "foot" }, el("button", { cls: "danger", text: "Delete this album", onclick: deleteAlbum })));
+	if (at && !selecting) m.append(el("div", { cls: "foot row" }, el("button", { text: "Rename", onclick: renameAlbum }), el("button", { cls: "danger", text: "Delete this album", onclick: deleteAlbum })));
 }
 
 function renderDeleted() {
@@ -247,6 +247,17 @@ async function deleteChosen() {
 	for (const n of names) await api("/api/delete?album=" + enc(at) + "&name=" + enc(n), "POST");
 	chosen.clear();
 	selecting = false;
+	await load();
+}
+
+async function renameAlbum() {
+	const to = (prompt("A new name for the album " + at + ":", at) || "").trim();
+	if (!to || to === at) return;
+	const r = await api("/api/rename?album=" + enc(at) + "&to=" + enc(to), "POST");
+	if (r.status === 409) { alert("There's already an album called " + to + "."); return; }
+	if (r.status === 404) { alert("The album " + at + " isn't there any more."); at = null; await load(); return; }
+	if (!r.ok) { alert("Album names can't start with a dot or have a slash in them, and can be up to 100 characters."); return; }
+	at = to;
 	await load();
 }
 
@@ -331,6 +342,29 @@ $("files").onchange = () => { const f = $("files").files; send(f).then(() => { $
 document.addEventListener("dragover", e => { if (at !== null && at !== true) { e.preventDefault(); document.body.classList.add("drop"); } });
 document.addEventListener("dragleave", e => { if (!e.relatedTarget) document.body.classList.remove("drop"); });
 document.addEventListener("drop", e => { document.body.classList.remove("drop"); if (at !== null && at !== true) { e.preventDefault(); send(e.dataTransfer.files); } });
+
+/* ---- changes made elsewhere (on the OpenFrame, or another phone or computer): asked about every few seconds while the page is in view ---- */
+
+let seenV = null, seenRename = 0, asking = false;
+async function changes() {
+	if (asking || document.hidden || $("app").classList.contains("hide")) return;
+	asking = true;
+	try {
+		const r = await fetch("/api/changes", { headers: { "X-Photos": "1" }, credentials: "same-origin", cache: "no-store" });
+		if (r.status === 401) { showLogin("You were disconnected. Enter the PIN again to carry on."); return; }
+		if (!r.ok) return;
+		const j = await r.json();
+		for (const x of j.renames.sort((a, b) => a.n - b.n)) { // (the album shown, renamed: follow it)
+			if (x.n > seenRename && seenV !== null && at === x.from) at = x.to;
+			seenRename = Math.max(seenRename, x.n);
+		}
+		if (seenV === null) seenV = j.v;
+		else if (j.v !== seenV && !sending) { seenV = j.v; await load(); }
+	} catch (e) {
+	} finally { asking = false; }
+}
+setInterval(changes, 3000);
+document.addEventListener("visibilitychange", changes);
 
 /* ---- starting: the PIN from the QR code (after the #, which never reaches the network), or asked for ---- */
 

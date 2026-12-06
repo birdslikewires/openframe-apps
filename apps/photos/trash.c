@@ -277,7 +277,8 @@ int trash_album(const char *album, int *n) {
 
 // An album called something else: false if the name won't do or is taken (errno EEXIST)
 bool album_rename(const char *from, const char *to) {
-	if (!safe_name(from, 255) || !safe_name(to, 100)) { errno = EINVAL; return false; }
+	size_t n = strlen(to);
+	if (!safe_name(from, 255) || !safe_name(to, 100) || to[0] == ' ' || to[n - 1] == ' ') { errno = EINVAL; return false; }
 	int root = root_open();
 	if (root < 0) return false;
 	bool ok = renameat2(root, from, root, to, RENAME_NOREPLACE) == 0;

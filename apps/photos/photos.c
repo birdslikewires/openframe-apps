@@ -653,6 +653,7 @@ static void rescan(void) {
 	lib_scan();
 	lib_watch_start();
 	after_scan();
+	web_changed(); // (a page open on a phone or computer asks, and shows it too)
 }
 
 static void draw_header_title(uint32_t *fb, const char *title, int x, int maxw) {
@@ -1154,6 +1155,7 @@ static void rename_save(void) {
 	}
 	if (a >= 0) lib_album_renamed(a, rn_text);
 	if (ssc_find(rn_from) >= 0) { ssc_forget(rn_from); ssc_toggle(rn_text); ssc_save(); }
+	web_renamed(rn_from, rn_text, false);
 	rescan();
 	screen = S_ALBUMS;
 	pressed = -1;
@@ -1230,6 +1232,19 @@ static void draw_rename(uint32_t *fb) {
 	const char *hint = rn_msg[0] ? rn_msg : why[0] ? why : "Up to 100 characters. The album's photos stay as they are.";
 	text(fb, F14, hint, MARGIN + 2, fy + BTN_H + 16, rn_msg[0] || why[0] ? C_WARN : C_DIM, W - 2 * MARGIN, 0, H);
 	draw_keyboard(fb);
+}
+
+// An album renamed on the page: its thumbnails and dates moved (before the scan that would lose them), the slideshow's choice and the screen following it
+static void renamed_on_page(const char *from, const char *to) {
+	int a = -1;
+	for (int k = 0; k < lib.n_albums; k++) if (!strcmp(lib.albums[k].name, from)) a = k;
+	if (a >= 0) lib_album_renamed(a, to);
+	if (ssc_find(from) >= 0) { ssc_forget(from); ssc_toggle(to); ssc_save(); }
+	if (album_sel >= 0 && !strcmp(album_name, from)) snprintf(album_name, sizeof album_name, "%s", to);
+	if (ask.kind == ASK_SHEET || ask.kind == ASK_ALBUM) { if (!strcmp(ask.album, from)) ask_close(); }
+	if (screen == S_RENAME && !strcmp(rn_from, from)) { screen = S_ALBUMS; pressed = -1; }
+	if (job_on && !job.finished) rescan_at = now_ms(); // (not while a job reads the library: once it's done)
+	else rescan();
 }
 
 /* ---- the slideshow's choices ---- */
@@ -1666,6 +1681,9 @@ int main(int argc, char **argv) {
 			}
 			on_job_progress();
 			if (screen == S_REMOTE) redraw(); // (someone's connected, or gone)
+			static unsigned ren_seen;
+			char from[256], to[256];
+			while (web_page_rename(&ren_seen, from, to)) renamed_on_page(from, to);
 		}
 		if (p[2].revents & POLLIN) {
 			struct signalfd_siginfo si;

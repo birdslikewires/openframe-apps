@@ -67,6 +67,41 @@ static void wake_main(void) {
 	if (wake >= 0 && write(wake, &one, sizeof one) < 0) { /* (woken already) */ }
 }
 
+/* ---- changes, for the page to notice: a count of them, and the last few albums renamed, so a page showing one follows it ---- */
+
+#define REN_MAX 8
+static atomic_uint changes;
+static struct { unsigned n; bool from_page; char from[256], to[256]; } ren[REN_MAX]; // under mx
+static unsigned ren_n;
+
+void web_changed(void) { atomic_fetch_add(&changes, 1); }
+
+void web_renamed(const char *from, const char *to, bool from_page) {
+	pthread_mutex_lock(&mx);
+	unsigned n = ++ren_n;
+	ren[n % REN_MAX].n = n;
+	ren[n % REN_MAX].from_page = from_page;
+	snprintf(ren[n % REN_MAX].from, sizeof ren[0].from, "%s", from);
+	snprintf(ren[n % REN_MAX].to, sizeof ren[0].to, "%s", to);
+	pthread_mutex_unlock(&mx);
+	web_changed();
+}
+
+// The next album renamed on the page since *seen (for the screen to follow it), or false
+bool web_page_rename(unsigned *seen, char from[256], char to[256]) {
+	bool got = false;
+	pthread_mutex_lock(&mx);
+	for (unsigned n = *seen + 1; n <= ren_n && !got; n++) {
+		*seen = n;
+		if (ren_n - n >= REN_MAX || ren[n % REN_MAX].n != n || !ren[n % REN_MAX].from_page) continue;
+		memcpy(from, ren[n % REN_MAX].from, 256);
+		memcpy(to, ren[n % REN_MAX].to, 256);
+		got = true;
+	}
+	pthread_mutex_unlock(&mx);
+	return got;
+}
+
 static void random_bytes(uint8_t *b, size_t n) {
 	size_t got = 0;
 	while (got < n) {
@@ -632,7 +667,26 @@ static void api_deleted(struct conn *c) {
 	free(t);
 }
 
-static bool authed(struct req *r) {
+// What's changed: a count that goes up with each change, and the last few renames ({n, from, to}, n counting them)
+static void api_changes(struct conn *c) {
+	struct sb b = { 0 };
+	sb_add(&b, "{\"v\":%u,\"renames\":[", atomic_load(&changes));
+	pthread_mutex_lock(&mx);
+	bool first = true;
+	for (unsigned n = ren_n > REN_MAX ? ren_n - REN_MAX + 1 : 1; n <= ren_n; n++, first = false) {
+		sb_add(&b, "%s{\"n\":%u,\"from\":", first ? "" : ",", n);
+		sb_str(&b, ren[n % REN_MAX].from);
+		sb_add(&b, ",\"to\":");
+		sb_str(&b, ren[n % REN_MAX].to);
+		sb_add(&b, "}");
+	}
+	pthread_mutex_unlock(&mx);
+	sb_add(&b, "]}");
+	json(c, 200, b.p ? b.p : "{}");
+	free(b.p);
+}
+
+static bool authed(struct req *r, bool use) { // use: it counts as using the page (asking what's changed doesn't, so a page left open still lets go after half an hour)
 	const char *p = strstr(r->cookie, "pt=");
 	if (!p) return false;
 	char tok[33];
@@ -642,7 +696,7 @@ static bool authed(struct req *r) {
 	pthread_mutex_lock(&mx);
 	sessions_locked();
 	for (int i = 0; i < SESS_MAX && !ok; i++)
-		if (sess[i].tok[0] && !memcmp(sess[i].tok, tok, 32)) { sess[i].last = now_ms(); ok = true; }
+		if (sess[i].tok[0] && !memcmp(sess[i].tok, tok, 32)) { if (use) sess[i].last = now_ms(); ok = true; }
 	pthread_mutex_unlock(&mx);
 	return ok;
 }
@@ -710,10 +764,12 @@ static void handle(struct conn *c, struct req *r) {
 	if (strncmp(r->path, "/api/", 5)) { r->close = r->length > 0; json(c, 404, "{}"); return; }
 	if (post && !r->ours) { r->close = true; json(c, 403, "{}"); return; } // (only our page sends the header)
 	if (post && !strcmp(r->path, "/api/login")) { api_login(c, r); return; }
-	if (!authed(r)) { r->close = r->length > 0; json(c, 401, "{}"); return; }
+	bool asking = get && !strcmp(r->path, "/api/changes");
+	if (!authed(r, !asking)) { r->close = r->length > 0; json(c, 401, "{}"); return; }
 	if (r->expect && r->length > 0 && !send_all(c->fd, "HTTP/1.1 100 Continue\r\n\r\n", 25)) { r->close = true; return; }
 	char a[256], b[256];
-	if (get && !strcmp(r->path, "/api/state")) api_state(c);
+	if (asking) api_changes(c);
+	else if (get && !strcmp(r->path, "/api/state")) api_state(c);
 	else if (get && !strcmp(r->path, "/api/photos")) { qget(r->query, "album", a, sizeof a); api_photos(c, a); }
 	else if (get && !strcmp(r->path, "/api/thumb")) api_thumb(c, r);
 	else if (get && !strcmp(r->path, "/api/photo")) api_photo(c, r);
@@ -735,6 +791,14 @@ static void handle(struct conn *c, struct req *r) {
 		qget(r->query, "album", a, sizeof a);
 		if (!a[0]) json(c, 400, "{}");
 		else api_delete_album(c, a);
+	} else if (post && !strcmp(r->path, "/api/rename")) {
+		qget(r->query, "album", a, sizeof a);
+		qget(r->query, "to", b, sizeof b);
+		if (album_rename(a, b)) {
+			web_renamed(a, b, true);
+			wake_main(); // (the screen moves its thumbnails, and follows it)
+			json(c, 200, "{}");
+		} else json(c, errno == EEXIST ? 409 : errno == ENOENT ? 404 : 400, errno == EEXIST ? "{\"error\":\"taken\"}" : "{\"error\":\"name\"}");
 	} else if (post && !strcmp(r->path, "/api/restore")) {
 		qget(r->query, "id", a, sizeof a);
 		json(c, trash_restore(a, b, sizeof b) ? 200 : 404, "{}");
@@ -743,6 +807,7 @@ static void handle(struct conn *c, struct req *r) {
 		trash_forget(a[0] ? a : NULL);
 		json(c, 200, "{}");
 	} else json(c, 404, "{}");
+	if (post) web_changed(); // (counted once it's done, for other pages to notice)
 }
 
 static void *conn_main(void *arg) {

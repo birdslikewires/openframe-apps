@@ -158,6 +158,9 @@ void web_pin(char out[7]);
 int web_sessions(void);
 void web_disconnect(void);
 bool web_address(char *out, size_t n);
+void web_changed(void);                  // what the page shows may have changed (it asks every few seconds)
+void web_renamed(const char *from, const char *to, bool from_page); // an album renamed: a page showing it follows it
+bool web_page_rename(unsigned *seen, char from[256], char to[256]); // the next renamed on the page since *seen
 
 /* ---- the library's keys and thumbnails, for the page ---- */
 uint64_t photo_key(const char *rel, off_t size, time_t mtime);
