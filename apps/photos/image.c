@@ -35,6 +35,8 @@ static bool is_png(const char *path) {
 
 /* ---- EXIF: the turn (Orientation) and when it was taken (DateTimeOriginal) ---- */
 
+#define SOFTWARE "OpenFrame Photos, from " // (then the size in bytes of the photo it was made from)
+
 struct tiff { const uint8_t *b; size_t n; bool le; };
 static unsigned t16(struct tiff *t, size_t o) { return o + 2 > t->n ? 0 : t->le ? t->b[o] | t->b[o + 1] << 8 : t->b[o] << 8 | t->b[o + 1]; }
 static uint32_t t32(struct tiff *t, size_t o) {
@@ -68,6 +70,11 @@ static void exif_parse(const uint8_t *b, size_t n, struct meta *m) {
 			size_t e = ifd + 2 + i * 12;
 			unsigned tag = t16(&t, e);
 			if (pass == 0 && tag == 0x0112) { unsigned o = t16(&t, e + 8); if (o >= 1 && o <= 8) m->orient = (int)o; }
+			else if (pass == 0 && tag == 0x0131) { // Software: ours says the size of the photo it was made from
+				uint32_t count = t32(&t, e + 4), off = count <= 4 ? (uint32_t)(e + 8) : t32(&t, e + 8);
+				if (count > sizeof SOFTWARE && count < 80 && off + count <= t.n && !memcmp(t.b + off, SOFTWARE, sizeof SOFTWARE - 1))
+					m->src_size = strtoll((const char *)t.b + off + sizeof SOFTWARE - 1, NULL, 10);
+			}
 			else if (pass == 0 && tag == 0x8769) sub = t32(&t, e + 8);
 			else if (pass == 0 && tag == 0x0132) dt0 = exif_time(&t, e);
 			else if (pass == 1 && tag == 0x9003) dto = exif_time(&t, e);
@@ -80,11 +87,12 @@ static void exif_parse(const uint8_t *b, size_t n, struct meta *m) {
 }
 
 // Its EXIF, from the JPEG's markers before the picture starts
-bool img_meta(const char *path, struct meta *m) {
+bool img_meta(const char *path, struct meta *m) { return img_meta_at(AT_FDCWD, path, m); }
+bool img_meta_at(int dir, const char *path, struct meta *m) {
 	struct stat st;
 	memset(m, 0, sizeof *m);
 	m->orient = 1;
-	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	int fd = openat(dir, path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
 	if (fd < 0) return false;
 	if (fstat(fd, &st) == 0) m->date = st.st_mtime;
 	if (is_png(path)) { close(fd); return true; }
@@ -177,7 +185,7 @@ static void jerr_exit(j_common_ptr c) { longjmp(((struct jerr *)c->err)->jb, 1);
 static void jerr_quiet(j_common_ptr c, int level) {}
 
 // Decoded at the smallest of its DCT's scales that's still at least minw x minh (sensor-wise); and its orientation
-static bool jpeg_load(const char *path, int minw, int minh, bool rotated_req, struct img *out, int *orientation) {
+static bool jpeg_load(const char *path, int minw, int minh, bool rotated_req, struct img *out, int *orientation, bool best) { // best: for keeping, not just showing
 	FILE *f = fopen(path, "rbe");
 	if (!f) return false;
 	struct jpeg_decompress_struct c;
@@ -209,8 +217,8 @@ static bool jpeg_load(const char *path, int minw, int minh, bool rotated_req, st
 	for (int d = 8; d > 1; d /= 2)
 		if ((int)((c.image_width + d - 1) / d) >= ww && (int)((c.image_height + d - 1) / d) >= wh) { c.scale_denom = (unsigned)d; break; }
 	c.out_color_space = JCS_EXT_BGRX; // (0xXXRRGGBB in memory, as the screen's)
-	c.dct_method = JDCT_IFAST;
-	c.do_fancy_upsampling = FALSE;
+	c.dct_method = best ? JDCT_ISLOW : JDCT_IFAST;
+	c.do_fancy_upsampling = best;
 	jpeg_start_decompress(&c);
 	int w = (int)c.output_width, h = (int)c.output_height;
 	px = malloc((size_t)w * h * 4);
@@ -297,13 +305,15 @@ static bool png_load(const char *path, int minw, int minh, struct img *out) {
 	return true;
 }
 
-static bool load_at_least(const char *path, int minw, int minh, struct img *out) {
+static bool load_at_least(const char *path, int minw, int minh, struct img *out, bool best) {
 	int o = 1;
 	if (is_png(path)) return png_load(path, minw, minh, out);
-	if (!jpeg_load(path, minw, minh, true, out, &o)) return false;
+	if (!jpeg_load(path, minw, minh, true, out, &o, best)) return false;
 	if (!orient(out, o)) { img_free(out); return false; }
 	return true;
 }
+
+static bool load_fit(const char *path, int fw, int fh, struct img *out, bool best);
 
 // A JPEG's size as it'll show (turned), without decoding it; a PNG's from its header
 static bool dims(const char *path, int *w, int *h) {
@@ -341,7 +351,8 @@ static bool dims(const char *path, int *w, int *h) {
 	return *w > 0 && *h > 0;
 }
 
-bool img_load_fit(const char *path, int fw, int fh, struct img *out) {
+bool img_load_fit(const char *path, int fw, int fh, struct img *out) { return load_fit(path, fw, fh, out, false); }
+static bool load_fit(const char *path, int fw, int fh, struct img *out, bool best) {
 	int w, h;
 	if (!dims(path, &w, &h)) return false;
 	int tw = w, th = h;
@@ -352,7 +363,7 @@ bool img_load_fit(const char *path, int fw, int fh, struct img *out) {
 		if (th < 1) th = 1;
 	}
 	struct img big;
-	if (!load_at_least(path, tw, th, &big)) return false;
+	if (!load_at_least(path, tw, th, &big, best)) return false;
 	if (big.w == tw && big.h == th) { *out = big; return true; }
 	bool ok = resize(&big, tw, th, out);
 	img_free(&big);
@@ -365,7 +376,7 @@ bool img_load_square(const char *path, int n, struct img *out) {
 	// the shorter side to n
 	int mw = w <= h ? n : (int)((long long)w * n / h), mh = w <= h ? (int)((long long)h * n / w) : n;
 	struct img big;
-	if (!load_at_least(path, mw < 1 ? 1 : mw, mh < 1 ? 1 : mh, &big)) return false;
+	if (!load_at_least(path, mw < 1 ? 1 : mw, mh < 1 ? 1 : mh, &big, false)) return false;
 	// its middle square, then n x n
 	int s = big.w < big.h ? big.w : big.h;
 	struct img sq = { s, s, malloc((size_t)s * s * 4) };
@@ -381,16 +392,22 @@ bool img_load_square(const char *path, int n, struct img *out) {
 
 /* ---- thumbnails on disk: small JPEGs ---- */
 
+static bool jpeg_write(FILE *f, const struct img *i, int quality, const uint8_t *app1, size_t app1_n);
 bool jpeg_save(const char *path, const struct img *i, int quality) {
 	char tmp[600];
 	snprintf(tmp, sizeof tmp, "%s.part", path);
 	FILE *f = fopen(tmp, "wbe");
 	if (!f) return false;
+	if (!jpeg_write(f, i, quality, NULL, 0)) { fclose(f); unlink(tmp); return false; }
+	if (fclose(f) != 0) { unlink(tmp); return false; }
+	return rename(tmp, path) == 0;
+}
+static bool jpeg_write(FILE *f, const struct img *i, int quality, const uint8_t *app1, size_t app1_n) {
 	struct jpeg_compress_struct c;
 	struct jerr e;
 	c.err = jpeg_std_error(&e.pub);
 	e.pub.error_exit = jerr_exit;
-	if (setjmp(e.jb)) { jpeg_destroy_compress(&c); fclose(f); unlink(tmp); return false; }
+	if (setjmp(e.jb)) { jpeg_destroy_compress(&c); return false; }
 	jpeg_create_compress(&c);
 	jpeg_stdio_dest(&c, f);
 	c.image_width = (JDIMENSION)i->w;
@@ -400,17 +417,90 @@ bool jpeg_save(const char *path, const struct img *i, int quality) {
 	jpeg_set_defaults(&c);
 	jpeg_set_quality(&c, quality, TRUE);
 	jpeg_start_compress(&c, TRUE);
+	if (app1) jpeg_write_marker(&c, JPEG_APP0 + 1, app1, (unsigned)app1_n);
 	while (c.next_scanline < c.image_height) {
 		JSAMPROW row = (JSAMPROW)(i->px + (size_t)c.next_scanline * i->w);
 		jpeg_write_scanlines(&c, &row, 1);
 	}
 	jpeg_finish_compress(&c);
 	jpeg_destroy_compress(&c);
-	if (fclose(f) != 0) { unlink(tmp); return false; }
-	return rename(tmp, path) == 0;
+	return !ferror(f);
+}
+
+/* ---- kept for the screen: a photo no bigger than it, with its date and where it came from in its EXIF ---- */
+
+// The Exif block (after its "Exif\0\0"): IFD0 with Software and a pointer to the Exif IFD, which has DateTimeOriginal (if taken isn't 0). Big-endian.
+static size_t exif_build(uint8_t *o, size_t cap, time_t taken, long long src_size) {
+	char sw[64], dt[64]; // (dt: 19 and its end, but room for what the compiler can't rule out)
+	snprintf(sw, sizeof sw, SOFTWARE "%lld", src_size);
+	size_t swn = strlen(sw) + 1, swpad = swn + (swn & 1); // (what follows starts on an even offset, as TIFF wants)
+	struct tm tm;
+	if (taken) { gmtime_r(&taken, &tm); snprintf(dt, sizeof dt, "%04d:%02d:%02d %02d:%02d:%02d", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec); }
+	size_t n = 0;
+	#define B(v) (n < cap ? (void)(o[n] = (uint8_t)(v)) : (void)0, n++)
+	#define U16(v) (B((v) >> 8), B(v))
+	#define U32(v) (U16((uint32_t)(v) >> 16), U16((uint32_t)(v) & 0xffff))
+	const char *hdr = "Exif\0\0MM";
+	for (int k = 0; k < 8; k++) B(hdr[k]);
+	U16(42); U32(8);
+	// IFD0 at 8: two entries, then the next IFD (none), then Software's text
+	uint32_t sw_at = 8 + 2 + 2 * 12 + 4, exif_at = sw_at + (uint32_t)swpad;
+	U16(2);
+	U16(0x0131); U16(2); U32(swn); U32(sw_at);
+	U16(0x8769); U16(4); U32(1); U32(exif_at);
+	U32(0);
+	for (size_t k = 0; k < swpad; k++) B(k < swn ? sw[k] : 0);
+	// the Exif IFD: DateTimeOriginal, or nothing
+	U16(taken ? 1 : 0);
+	if (taken) { U16(0x9003); U16(2); U32(20); U32(exif_at + 2 + 12 + 4); }
+	U32(0);
+	if (taken) for (int k = 0; k < 20; k++) B(dt[k]);
+	#undef B
+	#undef U16
+	#undef U32
+	return n <= cap ? n : 0;
+}
+
+bool img_too_big(const char *path) {
+	int w, h;
+	return dims(path, &w, &h) && (w > KEEP_W || h > KEEP_H);
+}
+
+// The picture at path, fitted to the screen and turned, as a JPEG to out (its own file: written from where it is)
+bool img_shrink_to(const char *path, int out, time_t taken, long long src_size) {
+	struct img i;
+	if (!load_fit(path, KEEP_W, KEEP_H, &i, true)) return false;
+	uint8_t app1[160];
+	size_t n = exif_build(app1, sizeof app1, taken, src_size);
+	int fd = dup(out);
+	FILE *f = fd >= 0 ? fdopen(fd, "wb") : NULL;
+	if (!f) { if (fd >= 0) close(fd); img_free(&i); return false; }
+	bool ok = n && jpeg_write(f, &i, KEEP_QUALITY, app1, n);
+	if (fflush(f) != 0) ok = false;
+	fclose(f);
+	img_free(&i);
+	return ok;
+}
+
+// A JPEG that's small enough already (as a phone's browser makes it, with no EXIF), copied to out with ours after its start
+bool jpeg_with_exif(int in, int out, time_t taken, long long src_size) {
+	uint8_t app1[160], seg[4];
+	size_t n = exif_build(app1, sizeof app1, taken, src_size);
+	if (!n || pread(in, seg, 2, 0) != 2 || seg[0] != 0xff || seg[1] != 0xd8) return false;
+	seg[2] = 0xff; seg[3] = 0xe1;
+	uint8_t len[2] = { (uint8_t)((n + 2) >> 8), (uint8_t)(n + 2) };
+	if (write(out, seg, 2) != 2 || write(out, seg + 2, 2) != 2 || write(out, len, 2) != 2 || write(out, app1, n) != (ssize_t)n) return false;
+	char buf[65536];
+	off_t at = 2;
+	ssize_t r;
+	while ((r = pread(in, buf, sizeof buf, at)) > 0) {
+		if (write(out, buf, (size_t)r) != r) return false;
+		at += r;
+	}
+	return r == 0;
 }
 
 bool jpeg_load_plain(const char *path, struct img *out) {
 	int o; // (at its full size: a smaller wanted size would decode it at an eighth)
-	return jpeg_load(path, 1 << 30, 1 << 30, false, out, &o);
+	return jpeg_load(path, 1 << 30, 1 << 30, false, out, &o, false);
 }

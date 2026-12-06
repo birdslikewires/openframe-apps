@@ -95,6 +95,13 @@ function el(tag, props, ...kids) {
 	return e;
 }
 function count(n) { return n === 1 ? "1 photo" : n + " photos"; }
+function size(b) { return b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.floor(b / 1e6) + " MB"; }
+function spaceText(free, total) { // (about 160 KB a photo, kept at the screen's size)
+	const more = Math.floor(free / 160000);
+	if (more < 1) return "Your OpenFrame is full. Delete some photos to make room for more.";
+	const r = more >= 1000 ? Number(more.toPrecision(2)) : more >= 100 ? Math.floor(more / 10) * 10 : more;
+	return size(free) + " free of " + size(total) + " on your OpenFrame, room for about " + r.toLocaleString("en-GB") + " more photo" + (more === 1 ? "" : "s") + ".";
+}
 function albumName(a) { return a === "" ? "Photos in no album" : a; }
 function thumbUrl(album, name) { return "/api/thumb?album=" + enc(album) + "&name=" + enc(name); }
 
@@ -170,7 +177,8 @@ function renderAlbums() {
 	m.append(g);
 	const foot = el("div", { cls: "foot" });
 	if (state.deleted) foot.append(el("div", { cls: "row" }, el("button", { text: "Recently deleted (" + state.deleted + ")", onclick: () => { at = true; renderDeleted(); } })));
-	foot.append(el("p", { cls: "note", text: "Albums are folders on the OpenFrame. JPEG and PNG photos are shown, and photos from an iPhone are sent as JPEG." }));
+	if (state.free >= 0) foot.append(el("p", { cls: state.free < 160000 ? "warn" : "note", text: spaceText(state.free, state.total) }));
+	foot.append(el("p", { cls: "note", text: "Albums are folders on the OpenFrame. JPEG and PNG photos are shown, and photos from an iPhone are sent as JPEG. Photos are kept at the size of the OpenFrame's screen, so they're made smaller on this " + (/Mobi|Android|iPhone|iPad/.test(navigator.userAgent) ? "phone" : "computer") + " before they're sent." }));
 	m.append(foot);
 }
 
@@ -291,16 +299,87 @@ function status(text, part) {
 	$("statusbar").style.width = Math.round((part || 0) * 100) + "%";
 }
 
-function sendOne(file, album, done) {
+/* ---- made smaller here first: the OpenFrame keeps photos at its screen's size, 800 by 480 ---- */
+
+const KEEP_W = 800, KEEP_H = 480;
+
+// When a JPEG was taken, from its EXIF (DateTimeOriginal), as "2015:08:01 12:00:00", or ""
+async function takenOf(file) {
+	try {
+		const b = new DataView(await file.slice(0, 256 * 1024).arrayBuffer());
+		if (b.getUint16(0) !== 0xffd8) return "";
+		for (let o = 2; o + 4 < b.byteLength;) {
+			const mk = b.getUint16(o), len = b.getUint16(o + 2);
+			if ((mk & 0xff00) !== 0xff00 || mk === 0xffda) return "";
+			if (mk === 0xffe1 && b.getUint32(o + 4) === 0x45786966) { // "Exif"
+				const t = o + 10, le = b.getUint16(t) === 0x4949;
+				const u16 = p => b.getUint16(t + p, le), u32 = p => b.getUint32(t + p, le);
+				const find = (ifd, tag) => { const n = u16(ifd); for (let i = 0; i < n && i < 512; i++) if (u16(ifd + 2 + i * 12) === tag) return ifd + 2 + i * 12; return -1; };
+				const ifd0 = u32(4), sub = find(ifd0, 0x8769);
+				for (const [ifd, tag] of [[sub >= 0 ? u32(sub + 8) : -1, 0x9003], [ifd0, 0x0132]]) {
+					const e = ifd >= 0 ? find(ifd, tag) : -1;
+					if (e < 0) continue;
+					let s = "";
+					for (let i = 0; i < 19; i++) s += String.fromCharCode(b.getUint8(t + u32(e + 8) + i));
+					if (/^\d{4}:\d\d:\d\d \d\d:\d\d:\d\d$/.test(s) && !s.startsWith("0000")) return s;
+				}
+				return "";
+			}
+			o += 2 + len;
+		}
+	} catch (e) {}
+	return "";
+}
+
+// The photo fitted to the screen, as a JPEG (turned as it shows), or null to send it as it is (small enough, or this browser can't)
+async function smaller(file) {
+	const url = URL.createObjectURL(file);
+	try {
+		const img = new Image();
+		img.src = url;
+		await img.decode();
+		let w = img.naturalWidth, h = img.naturalHeight; // (turned as its EXIF says, as browsers show it)
+		if (w <= KEEP_W && h <= KEEP_H) return null;
+		const s = Math.min(KEEP_W / w, KEEP_H / h), tw = Math.max(1, Math.round(w * s)), th = Math.max(1, Math.round(h * s));
+		// halved a step at a time, then to its size, so it's smoothly averaged in any browser
+		let src = img;
+		while (w / 2 >= tw * 1.5 && h / 2 >= th * 1.5) {
+			const c = document.createElement("canvas");
+			c.width = Math.round(w / 2); c.height = Math.round(h / 2);
+			const g = c.getContext("2d");
+			g.imageSmoothingQuality = "high";
+			g.drawImage(src, 0, 0, c.width, c.height);
+			src = c; w = c.width; h = c.height;
+		}
+		const c = document.createElement("canvas");
+		c.width = tw; c.height = th;
+		const g = c.getContext("2d");
+		g.fillStyle = "#000";
+		g.fillRect(0, 0, tw, th); // (a PNG's see-through parts on black, as the OpenFrame shows them)
+		g.imageSmoothingQuality = "high";
+		g.drawImage(src, 0, 0, tw, th);
+		return await new Promise(r => c.toBlob(r, "image/jpeg", 0.9));
+	} catch (e) {
+		return null;
+	} finally {
+		URL.revokeObjectURL(url);
+	}
+}
+
+async function sendOne(file, album, done) {
+	const taken = /\.jpe?g$/i.test(file.name) || file.type === "image/jpeg" ? await takenOf(file) : "";
+	const small = await smaller(file);
+	const body = small || file;
 	return new Promise(resolve => {
 		const x = new XMLHttpRequest();
 		x.open("POST", "/api/upload?album=" + enc(album) + "&name=" + enc(file.name));
 		x.setRequestHeader("X-Photos", "1");
 		x.setRequestHeader("X-Modified", String(file.lastModified || ""));
-		x.upload.onprogress = e => done(e.loaded);
+		if (small) { x.setRequestHeader("X-Source-Size", String(file.size)); if (taken) x.setRequestHeader("X-Taken", taken); }
+		x.upload.onprogress = e => done(e.lengthComputable && e.total ? e.loaded / e.total : 0);
 		x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch (e) {} resolve({ status: x.status, body: j }); };
 		x.onerror = () => resolve({ status: 0, body: {} });
-		x.send(file);
+		x.send(body);
 	});
 }
 
@@ -309,12 +388,11 @@ async function send(files) {
 	if (!files.length || sending || at === null || at === true) return;
 	sending = true;
 	render();
-	const album = at, total = files.reduce((t, f) => t + f.size, 0);
-	let sent = 0, ok = 0, there = 0, wrong = 0, problem = "";
+	const album = at;
+	let ok = 0, there = 0, wrong = 0, problem = "";
 	for (let i = 0; i < files.length && !problem; i++) {
-		status("Sending " + (i + 1) + " of " + files.length + "...", sent / total);
-		const r = await sendOne(files[i], album, n => status("Sending " + (i + 1) + " of " + files.length + "...", (sent + n) / total));
-		sent += files[i].size;
+		status("Sending " + (i + 1) + " of " + files.length + "...", i / files.length);
+		const r = await sendOne(files[i], album, f => status("Sending " + (i + 1) + " of " + files.length + "...", (i + f) / files.length));
 		if (r.status === 200 && r.body.skipped) there++;
 		else if (r.status === 200) ok++;
 		else if (r.status === 415) wrong++;

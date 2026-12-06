@@ -239,6 +239,64 @@ void trash_forget(const char *id) {
 	close(del);
 }
 
+/* ---- the library's own folder, in the owner's ---- */
+
+// A folder that's photos more than anything else (hidden files aside)
+static bool mostly_photos(int base, const char *name) {
+	int fd = openat(base, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	DIR *d = fd >= 0 ? fdopendir(fd) : NULL;
+	if (!d) { if (fd >= 0) close(fd); return false; }
+	int photos = 0, others = 0;
+	struct dirent *de;
+	while ((de = readdir(d))) {
+		struct stat st;
+		if (de->d_name[0] == '.' || fstatat(dirfd(d), de->d_name, &st, AT_SYMLINK_NOFOLLOW) || !S_ISREG(st.st_mode)) continue;
+		if (is_photo_name(de->d_name)) photos++;
+		else others++;
+	}
+	closedir(d);
+	return photos && photos >= others;
+}
+
+// The first time Photos runs with its own folder (lib_dir, in from): the folder made, and the
+// photos already in the owner's folder moved into it, loose ones and folders of them, with
+// what's been deleted. They were put there before Photos had a folder of its own, or came over
+// from the old OpenPeak system. Moved, not copied, so their paths in the library (and so their
+// thumbnails) stay the same. Anything else is left where it is.
+void library_adopt(const char *from, const char *lib_dir) {
+	const char *name = strrchr(lib_dir, '/');
+	int base = open(from, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	if (!name || base < 0) { if (base >= 0) close(base); return; }
+	name++;
+	if (mkdirat(base, name, 0775) != 0) { close(base); return; } // (there already: done before)
+	int to = openat(base, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	char **names = NULL;
+	int n = 0;
+	DIR *d = to >= 0 ? fdopendir(dup(base)) : NULL;
+	if (d) rewinddir(d); // (a dup shares where reading's got to)
+	if (d) {
+		struct dirent *de;
+		while ((de = readdir(d))) {
+			const char *e = de->d_name;
+			struct stat st;
+			if (!strcmp(e, name) || fstatat(base, e, &st, AT_SYMLINK_NOFOLLOW)) continue;
+			bool take = !strcmp(e, ".deleted") ? S_ISDIR(st.st_mode)
+				: e[0] == '.' || !strcmp(e, "lost+found") ? false
+				: S_ISREG(st.st_mode) ? is_photo_name(e)
+				: S_ISDIR(st.st_mode) && mostly_photos(base, e);
+			char **nv = take ? realloc(names, (size_t)(n + 1) * sizeof *nv) : NULL;
+			if (nv) { names = nv; if ((names[n] = strdup(e))) n++; }
+		}
+		closedir(d);
+	}
+	int moved = 0;
+	for (int i = 0; i < n; i++) { moved += renameat(base, names[i], to, names[i]) == 0; free(names[i]); }
+	free(names);
+	if (debug) fprintf(stderr, "photos: made %s, and moved %d of %d things into it\n", lib_dir, moved, n);
+	if (to >= 0) close(to);
+	close(base);
+}
+
 /* ---- albums: deleted whole, or renamed ---- */
 
 // Every photo in an album deleted (each restorable, as one deleted alone); the album goes with its last. How many there were in *n, and how many went.

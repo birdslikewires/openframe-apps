@@ -10,7 +10,9 @@
 // (DCIM's as "Camera"), and those at the top in one named for the drive. A folder called
 // "OpenFrame Photos" is an export from an OpenFrame, read back as it was: its folders are
 // albums, and its own photos go in no album. Copying skips a photo that's there already (the
-// same name, size and time), so importing or exporting twice copies only what's new.
+// same name, size and time), so importing or exporting twice copies only what's new. A photo
+// bigger than the screen is imported at the screen's size (image.c's img_shrink_to), its EXIF
+// saying what size it came from, so it's still known as there already.
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <errno.h>
@@ -190,10 +192,13 @@ static void wake(struct job *j) {
 	if (write(j->wake_fd, &one, sizeof one) < 0) { /* (it's woken already) */ }
 }
 
-// The same photo there already: the same size, and the same time to within FAT's two seconds
-static bool same_file(const struct stat *a, const struct stat *b) {
-	long long d = (long long)a->st_mtime - (long long)b->st_mtime;
-	return a->st_size == b->st_size && d >= -2 && d <= 2;
+// The same photo there already (name in dir): the same time to within FAT's two seconds, and the same size, or made smaller from one of src's size
+static bool same_file(int dir, const char *name, const struct stat *a, const struct stat *src) {
+	long long d = (long long)a->st_mtime - (long long)src->st_mtime;
+	if (d < -2 || d > 2) return false;
+	if (a->st_size == src->st_size) return true;
+	struct meta m;
+	return img_meta_at(dir, name, &m) && m.src_size == (long long)src->st_size;
 }
 
 // A free name in dir for name (or "name (2).jpg", ...); false if one there is this very photo
@@ -205,7 +210,7 @@ static bool free_name(int dir, const char *name, const struct stat *src, char *o
 		else snprintf(out, n, "%.*s (%d)%s", stem, name, k, dot ? dot : "");
 		struct stat st;
 		if (fstatat(dir, out, &st, AT_SYMLINK_NOFOLLOW) != 0) return true;
-		if (same_file(&st, src)) return false;
+		if (same_file(dir, out, &st, src)) return false;
 	}
 	return false;
 }
@@ -245,6 +250,30 @@ static bool copy_into(int dir, const char *name, int in, const struct stat *src,
 	return ok;
 }
 
+// A photo bigger than the screen, kept fitted to it (src's path), by way of a .part name, with its date and src's time; errno set and false if it couldn't be
+static bool shrink_into(int dir, const char *name, const char *src, const struct stat *st) {
+	char part[600];
+	snprintf(part, sizeof part, ".%s.part", name);
+	unlinkat(dir, part, 0);
+	int out = openat(dir, part, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0664);
+	if (out < 0) return false;
+	struct meta m;
+	img_meta(src, &m);
+	errno = 0;
+	bool ok = img_shrink_to(src, out, m.from_exif ? m.date : 0, (long long)st->st_size);
+	int e = ok ? 0 : errno == ENOSPC || errno == EDQUOT ? errno : EIO; // (one that won't decode: left out, as one that can't be read)
+	if (ok) {
+		fchmod(out, 0664);
+		struct timespec ts[2] = { st->st_atim, st->st_mtim };
+		futimens(out, ts);
+		if (fsync(out) != 0) { ok = false; e = errno; }
+	}
+	if (close(out) != 0 && ok) { ok = false; e = errno; }
+	if (ok && renameat(dir, part, dir, name) != 0) { ok = false; e = errno; }
+	if (!ok) { unlinkat(dir, part, 0); errno = e; }
+	return ok;
+}
+
 static int open_album_dir(int base, const char *album, bool fat) {
 	if (!album[0]) return dup(base);
 	char safe[256];
@@ -275,11 +304,15 @@ static bool import_one(void *c, const char *rel, const char *album, const struct
 	int dir = open_album_dir(im->lib_fd, album, false);
 	if (dir < 0) { j->error = errno == ENOSPC || errno == EDQUOT ? ERR_FULL : ERR_WRITE; return false; }
 	const char *base = strrchr(rel, '/') ? strrchr(rel, '/') + 1 : rel;
-	char name[300];
-	bool ok = true;
-	if (free_name(dir, base, st, name, sizeof name)) {
-		int in = open(src, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
-		if (in < 0) ok = false;
+	char name[300], want[300];
+	bool ok = true, shrink = img_too_big(src); // (bigger than the screen: kept at its size, as a JPEG)
+	const char *dot = strrchr(base, '.');
+	if (shrink && dot && !strcasecmp(dot, ".png")) snprintf(want, sizeof want, "%.*s.jpg", (int)(dot - base), base);
+	else snprintf(want, sizeof want, "%s", base);
+	if (free_name(dir, want, st, name, sizeof name)) {
+		int in = shrink ? -1 : open(src, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+		if (shrink) ok = shrink_into(dir, name, src, st);
+		else if (in < 0) ok = false;
 		else {
 			ok = copy_into(dir, name, in, st, true);
 			int e = errno;

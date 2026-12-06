@@ -59,17 +59,24 @@ int text_wrap_centred(uint32_t *fb, int font, const char *s, int x, int cy, int 
 uint32_t icon_cp(const char *name);      // a Lucide glyph's codepoint (icons.h)
 
 /* ---- image.c: decoding, at the size it's needed ---- */
-struct meta { time_t date; int orient; bool from_exif; };
+struct meta { time_t date; int orient; bool from_exif; long long src_size; }; // src_size: the size of the photo it was made from, if we made it smaller
+#define KEEP_W 800 // photos are kept no bigger than the screen
+#define KEEP_H 480
+#define KEEP_QUALITY 90
 bool is_photo_name(const char *name);
 // The picture fitted inside fw x fh (never enlarged), turned as its EXIF says
 bool img_load_fit(const char *path, int fw, int fh, struct img *out);
 // A square of side n from its middle, filling it
 bool img_load_square(const char *path, int n, struct img *out);
 bool img_meta(const char *path, struct meta *m); // its date (EXIF's, when it has one) and turn
+bool img_meta_at(int dir, const char *name, struct meta *m);
+bool img_too_big(const char *path);     // bigger than the screen, as it shows
+bool img_shrink_to(const char *path, int out_fd, time_t taken, long long src_size); // fitted to the screen, as a JPEG with its date and where it came from in its EXIF
+bool jpeg_with_exif(int in_fd, int out_fd, time_t taken, long long src_size); // a JPEG small enough already, with that EXIF added
 bool jpeg_save(const char *path, const struct img *i, int quality);
 bool jpeg_load_plain(const char *path, struct img *out); // a thumbnail we saved
 
-/* ---- library.c: the owner's photos in /media/internal ---- */
+/* ---- library.c: the owner's photos in /media/internal/photos ---- */
 struct photo {
 	char *rel;      // its path under the library, "Holiday/IMG_1.jpg" or "IMG_2.jpg"
 	int album;      // its album's index, or -1: loose, in the library's own folder (where the old OpenPeak system's photos land)
@@ -145,6 +152,7 @@ int trash_list(struct trashed **out);
 void trash_purge(void);
 bool trash_restore(const char *id, char *name_out, size_t n);
 void trash_forget(const char *id);
+void library_adopt(const char *from, const char *lib_dir);
 int trash_album(const char *album, int *n);
 bool album_rename(const char *from, const char *to);
 

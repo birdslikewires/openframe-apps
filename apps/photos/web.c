@@ -35,6 +35,7 @@
 #include <sys/sendfile.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
@@ -183,7 +184,7 @@ struct conn {
 	size_t have;
 };
 struct req {
-	char method[8], path[256], query[2048], cookie[512], modified[24];
+	char method[8], path[256], query[2048], cookie[512], modified[24], taken[24], source[24];
 	long long length;
 	bool ours, close, expect;
 };
@@ -257,6 +258,8 @@ static bool read_req(struct conn *c, struct req *r) {
 		else if (!strcasecmp(h, "Cookie")) snprintf(r->cookie, sizeof r->cookie, "%.511s", v);
 		else if (!strcasecmp(h, "X-Photos")) r->ours = true;
 		else if (!strcasecmp(h, "X-Modified")) snprintf(r->modified, sizeof r->modified, "%.23s", v);
+		else if (!strcasecmp(h, "X-Taken")) snprintf(r->taken, sizeof r->taken, "%.23s", v);
+		else if (!strcasecmp(h, "X-Source-Size")) snprintf(r->source, sizeof r->source, "%.23s", v);
 		else if (!strcasecmp(h, "Connection") && !strcasecmp(v, "close")) r->close = true;
 		else if (!strcasecmp(h, "Expect") && !strcasecmp(v, "100-continue")) r->expect = true;
 	}
@@ -433,7 +436,10 @@ static void api_state(struct conn *c) {
 	struct trashed *t;
 	int nt = trash_list(&t);
 	free(t);
-	sb_add(&b, "},\"deleted\":%d}", nt);
+	struct statvfs v; // (the owner's folder's quota, as statfs gives it)
+	long long avail = -1, total = -1;
+	if (statvfs(lib.root, &v) == 0 && v.f_blocks) { avail = (long long)v.f_bavail * v.f_frsize; total = (long long)v.f_blocks * v.f_frsize; }
+	sb_add(&b, "},\"deleted\":%d,\"free\":%lld,\"total\":%lld}", nt, avail, total);
 	close(root);
 	json(c, 200, b.p ? b.p : "{}");
 	free(b.p);
@@ -552,6 +558,35 @@ static void api_thumb(struct conn *c, struct req *r) {
 }
 
 // A photo sent from the page: what it is from its first bytes (an iPhone's converted photo may still be called .heic)
+// "2015:08:01 12:00:00", as EXIF has it, to the time it says (0 if it isn't one)
+static time_t taken_time(const char *s) {
+	struct tm tm = { 0 };
+	if (sscanf(s, "%4d:%2d:%2d %2d:%2d:%2d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday, &tm.tm_hour, &tm.tm_min, &tm.tm_sec) != 6) return 0;
+	if (tm.tm_year < 1900 || tm.tm_year > 2200 || tm.tm_mon < 1 || tm.tm_mon > 12 || tm.tm_mday < 1 || tm.tm_mday > 31) return 0;
+	tm.tm_year -= 1900;
+	tm.tm_mon -= 1;
+	return timegm(&tm);
+}
+
+// There already: a photo called name (or its .jpg) of this size, or made smaller from one
+static bool there_already(int dir, const char *name, long long size) {
+	char alt[300];
+	const char *dot = strrchr(name, '.');
+	snprintf(alt, sizeof alt, "%.*s.jpg", dot ? (int)(dot - name) : (int)strlen(name), name);
+	for (int k = 0; k < 2; k++) {
+		const char *n = k ? alt : name;
+		struct stat st;
+		struct meta m;
+		if (k && !strcmp(alt, name)) break;
+		if (fstatat(dir, n, &st, AT_SYMLINK_NOFOLLOW) != 0 || !S_ISREG(st.st_mode)) continue;
+		if (st.st_size == size || (img_meta_at(dir, n, &m) && m.src_size == size)) return true;
+	}
+	return false;
+}
+
+// A photo sent: kept no bigger than the screen. The page makes it so before it's sent, as a JPEG
+// with no EXIF, saying when it was taken (X-Taken) and how big it was (X-Source-Size), which go in
+// an EXIF of ours; one that's still too big (a browser that couldn't) is made smaller here.
 static void api_upload(struct conn *c, struct req *r) {
 	char album[256], want[256];
 	qget(r->query, "album", album, sizeof album);
@@ -570,32 +605,36 @@ static void api_upload(struct conn *c, struct req *r) {
 	bool jpg = hn >= 3 && head[0] == 0xff && head[1] == 0xd8 && head[2] == 0xff;
 	bool png = hn >= 8 && !memcmp(head, "\x89PNG\r\n\x1a\n", 8);
 	if (!jpg && !png) { r->close = true; json(c, 415, "{\"error\":\"kind\"}"); return; }
+	long long source = atoll(r->source);
+	if (source <= 0) source = r->length;
+	time_t taken = taken_time(r->taken);
 	// its name, with the ending of what it is
-	char name[200], ext[8];
+	char name[200], stem[190];
 	char *dot = strrchr(base, '.');
 	bool keep = dot && dot != base && (png ? !strcasecmp(dot, ".png") : !strcasecmp(dot, ".jpg") || !strcasecmp(dot, ".jpeg"));
-	snprintf(ext, sizeof ext, "%s", keep ? dot : png ? ".png" : ".jpg");
-	if (dot && dot != base) *dot = 0;
-	snprintf(name, sizeof name, "%.180s%s", base, ext);
+	snprintf(stem, sizeof stem, "%.*s", dot && dot != base ? (int)(dot - base) : 180, base);
+	snprintf(name, sizeof name, "%s%s", stem, keep ? dot : png ? ".png" : ".jpg");
 	int root = root_open();
 	if (root < 0) { r->close = true; json(c, 500, "{}"); return; }
 	if (album[0]) mkdirat(root, album, 0775);
 	int dir = album_open_dir(root, album);
 	close(root);
 	if (dir < 0) { r->close = true; json(c, 500, "{\"error\":\"album\"}"); return; }
-	// there already, with the same size: not sent again
-	struct stat st;
-	if (fstatat(dir, name, &st, AT_SYMLINK_NOFOLLOW) == 0 && S_ISREG(st.st_mode) && st.st_size == r->length) {
+	if (there_already(dir, name, source)) { // not sent again
 		close(dir);
 		r->close = true; // (the rest of its body isn't read)
 		json(c, 200, "{\"skipped\":true}");
 		return;
 	}
-	char final[300], part[320];
-	if (!free_name_in(dir, name, final, sizeof final)) { close(dir); r->close = true; json(c, 409, "{}"); return; }
-	snprintf(part, sizeof part, ".%s.part", final);
+	// the body, to a .part of its own
+	char part[64], part2[64];
+	static atomic_uint seq;
+	unsigned q = atomic_fetch_add(&seq, 1);
+	snprintf(part, sizeof part, ".upload-%u.part%s", q, png ? ".png" : ".jpg"); // (hidden from the library; the decoder knows a PNG by its ending)
+	snprintf(part2, sizeof part2, ".upload-%u-2.part.jpg", q);
 	unlinkat(dir, part, 0);
-	int f = openat(dir, part, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0664);
+	unlinkat(dir, part2, 0);
+	int f = openat(dir, part, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0664);
 	if (f < 0) { close(dir); r->close = true; json(c, 500, "{}"); return; }
 	char *buf = malloc(1 << 16);
 	long long left = r->length - (long long)hn;
@@ -613,21 +652,57 @@ static void api_upload(struct conn *c, struct req *r) {
 		left -= k;
 	}
 	free(buf);
+	// then kept as it is, given our EXIF, or made smaller here
+	const char *kept = part;
+	bool made_jpeg = false;
 	if (!err) {
-		fchmod(f, 0664);
-		long long ms = atoll(r->modified);
-		if (ms > 0) {
-			struct timespec ts[2] = { { ms / 1000, (ms % 1000) * 1000000 }, { ms / 1000, (ms % 1000) * 1000000 } };
-			futimens(f, ts);
+		char path[1024];
+		snprintf(path, sizeof path, "%s%s%s/%s", lib.root, album[0] ? "/" : "", album, part); // (for the decoder, which opens by name)
+		bool big = img_too_big(path);
+		if (big || (jpg && (taken || r->source[0]))) {
+			int g = openat(dir, part2, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0664);
+			if (g < 0) err = errno;
+			else {
+				if (big) {
+					struct meta m;
+					if (!taken && img_meta(path, &m) && m.from_exif) taken = m.date;
+					pthread_mutex_lock(&thumbing); // (one big decode at a time)
+					errno = 0;
+					if (!img_shrink_to(path, g, taken, source)) err = errno == ENOSPC || errno == EDQUOT ? errno : EINVAL;
+					pthread_mutex_unlock(&thumbing);
+					made_jpeg = true;
+				} else if (!jpeg_with_exif(f, g, taken, source)) err = errno ? errno : EIO;
+				if (close(g) != 0 && !err) err = errno;
+				if (!err) { unlinkat(dir, part, 0); kept = part2; }
+				else unlinkat(dir, part2, 0);
+			}
 		}
-		if (fsync(f) != 0) err = errno;
 	}
-	if (close(f) != 0 && !err) err = errno;
-	if (!err && renameat(dir, part, dir, final) != 0) err = errno;
+	close(f);
+	if (!err) {
+		f = openat(dir, kept, O_WRONLY | O_NOFOLLOW | O_CLOEXEC);
+		if (f < 0) err = errno;
+		else {
+			fchmod(f, 0664);
+			long long ms = atoll(r->modified);
+			if (ms > 0) {
+				struct timespec ts[2] = { { ms / 1000, (ms % 1000) * 1000000 }, { ms / 1000, (ms % 1000) * 1000000 } };
+				futimens(f, ts);
+			}
+			if (fsync(f) != 0) err = errno;
+			if (close(f) != 0 && !err) err = errno;
+		}
+	}
+	char final[300];
+	if (made_jpeg && png) snprintf(name, sizeof name, "%s.jpg", stem);
+	if (!err && !free_name_in(dir, name, final, sizeof final)) err = EEXIST;
+	if (!err && renameat(dir, kept, dir, final) != 0) err = errno;
 	if (err) {
 		unlinkat(dir, part, 0);
+		unlinkat(dir, part2, 0);
 		r->close = true;
 		if (err == ENOSPC || err == EDQUOT) json(c, 507, "{\"error\":\"full\"}");
+		else if (err == EINVAL) json(c, 415, "{\"error\":\"kind\"}"); // (not a picture we can read after all)
 		else if (err != EPIPE) json(c, 500, "{\"error\":\"write\"}");
 	} else {
 		struct sb b = { 0 };

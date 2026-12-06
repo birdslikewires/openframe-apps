@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Photos for the OpenFrame: the owner's photos, kept in the OpenFrame's own storage
-// (/media/internal), as albums by folder, with a thumbnail of each, shown full screen and
+// (/media/internal/photos) at the screen's size, as albums by folder, with a thumbnail of each, shown full screen and
 // swiped through; brought in from a USB stick, and copied out to one; and, as the screensaver,
 // a slideshow, the photos crossfading one into the next: the albums, order and time each photo
 // shows the owner's choice, on the app's Slideshow screen (kept in slideshow-choices.txt in its own folder).
@@ -24,6 +24,7 @@
 #include <sys/eventfd.h>
 #include <sys/signalfd.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -661,11 +662,37 @@ static void draw_header_title(uint32_t *fb, const char *title, int x, int maxw) 
 	text(fb, F28, title, x, HEAD_Y + BTN_H / 2, C_TEXT, maxw, 0, H);
 }
 
+// How much room there is for more, in the owner's folder's quota (statfs gives its limit as the folder's size), as a line
+#define PHOTO_KB 160 // about what a photo kept at the screen's size takes
+static void size_text(long long b, char *o, size_t n) {
+	if (b >= 1000000000LL) snprintf(o, n, "%.1f GB", b / 1e9);
+	else snprintf(o, n, "%lld MB", b / 1000000);
+}
+static bool space_line(char *o, size_t n, bool *full) {
+	struct statvfs v;
+	*full = false;
+	if (statvfs(lib.root, &v) != 0 || !v.f_blocks) return false;
+	long long avail = (long long)v.f_bavail * v.f_frsize, total = (long long)v.f_blocks * v.f_frsize, more = avail / (PHOTO_KB * 1000);
+	if (more < 1) { *full = true; snprintf(o, n, "The OpenFrame is full. Delete some photos to make room for more."); return true; }
+	char a[24], t[24], m[24];
+	size_text(avail, a, sizeof a);
+	size_text(total, t, sizeof t);
+	if (more >= 1000) { // two figures, with a comma
+		long long r = more >= 100000 ? more / 10000 * 10000 : more >= 10000 ? more / 1000 * 1000 : more / 100 * 100;
+		if (r >= 1000000) snprintf(m, sizeof m, "%lld,%03lld,%03lld", r / 1000000, r / 1000 % 1000, r % 1000);
+		else snprintf(m, sizeof m, "%lld,%03lld", r / 1000, r % 1000);
+	} else snprintf(m, sizeof m, "%lld", more >= 100 ? more / 10 * 10 : more);
+	snprintf(o, n, "%s free of %s, room for about %s more photo%s.", a, t, m, more == 1 ? "" : "s");
+	return true;
+}
+
 static void draw_albums(uint32_t *fb) {
 	struct scroller *s = &sc[S_ALBUMS];
 	int tiles = lib.n ? lib.n_albums + 1 : 0;
 	int rows = (tiles + COLS - 1) / COLS;
-	sc_limit(s, rows * ALBUM_ROW, H - TOP);
+	char space[160];
+	bool full, have_space = lib.n && space_line(space, sizeof space, &full);
+	sc_limit(s, rows * ALBUM_ROW + (have_space ? 40 : 0), H - TOP);
 	int off = (int)sc_pos(s);
 	for (int k = 0; k < tiles; k++) {
 		int a = k - 1; // -1: All photos, first
@@ -685,6 +712,7 @@ static void draw_albums(uint32_t *fb) {
 		int ty = y < CLIP_TOP ? CLIP_TOP : y;
 		target(x - GAP / 2, ty, THUMB + GAP, y + THUMB + 48 - ty, T_ALBUM, a);
 	}
+	if (have_space) text(fb, F16, space, MARGIN, TOP + rows * ALBUM_ROW - off + 6, full ? C_WARN : C_DIM, W - 2 * MARGIN, CLIP_TOP, H);
 	// the header, over what's scrolled under it
 	fill(fb, 0, 0, W, CLIP_TOP, C_BG);
 	draw_header_title(fb, "Photos", BACK_X, 300);
@@ -1607,7 +1635,11 @@ int main(int argc, char **argv) {
 		uint32_t *fb = wl_frame_begin();
 		if (fb) { memset(fb, 0, (size_t)W * H * 4); wl_frame_end(false); }
 	}
-	lib_init(root && root[0] ? root : "/media/internal", home_dir);
+	// the library: a folder of its own in the owner's (what was there before it, moved in the first time)
+	char lib_dir[256];
+	snprintf(lib_dir, sizeof lib_dir, "%s/photos", root && root[0] ? root : "/media/internal");
+	library_adopt(root && root[0] ? root : "/media/internal", lib_dir);
+	lib_init(lib_dir, home_dir);
 	lib_scan();
 	lib_watch_start();
 	worker_start(wake_fd);
