@@ -101,12 +101,12 @@ function el(tag, props, ...kids) {
 }
 function count(n) { return n === 1 ? "1 photo" : n + " photos"; }
 function size(b) { return b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.floor(b / 1e6) + " MB"; }
-// The room left on the OpenFrame, as on its screen: "77 of 256 MB free", "about 480 photos" (at about 160 KB a photo, kept at the screen's size), and a bar of what's used
+// The room on the OpenFrame, as on its screen: "179 of 256 MB used", "about 480 more photos" (at about 160 KB a photo, kept at the screen's size), and a bar of what's used
 function roomParts(free, total) {
-	const f = size(free), t = size(total), fu = f.split(" ")[1], tu = t.split(" ")[1];
+	const f = size(total - free), t = size(total), fu = f.split(" ")[1], tu = t.split(" ")[1]; // (what's used, as the bar shows it)
 	const more = Math.floor(free / 160000);
 	const n = more >= 100000 ? Math.floor(more / 10000) * 10000 : more >= 10000 ? Math.floor(more / 1000) * 1000 : more >= 1000 ? Math.floor(more / 100) * 100 : more >= 100 ? Math.floor(more / 10) * 10 : more;
-	return { left: (fu === tu ? f.split(" ")[0] : f) + " of " + t + " free", right: more < 1 ? "Full" : "about " + n.toLocaleString("en-GB") + " photo" + (n === 1 ? "" : "s"), used: total > 0 ? 1 - free / total : 0, full: more < 1 };
+	return { left: (fu === tu ? f.split(" ")[0] : f) + " of " + t + " used", right: more < 1 ? "Full" : "about " + n.toLocaleString("en-GB") + " more photo" + (n === 1 ? "" : "s"), used: total > 0 ? 1 - free / total : 0, full: more < 1 };
 }
 function showRoom(free, total) {
 	const r = document.querySelector(".room");
