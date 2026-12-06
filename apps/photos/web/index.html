@@ -16,6 +16,7 @@ button, .btn { font: inherit; color: var(--text); background: var(--grey); borde
 button, .btn, .album, .tile { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 button:active, .btn:active { filter: brightness(.8); }
 button.main { background: var(--accent); }
+.named::after { content: attr(aria-label); } /* (a button that opens the file menu: its words drawn, not text, as iOS lifts the text it was tapped on into the menu, and a picture of text alone comes out as a black block) */
 button.danger { background: var(--danger); }
 button:disabled { opacity: .4; cursor: default; }
 main { padding: 4px 16px 40px; }
@@ -200,7 +201,7 @@ function renderAlbums() {
 }
 
 function renderAlbum() {
-	const add = el("button", { cls: "main", text: "Add photos", onclick: () => $("files").click() });
+	const add = el("button", { cls: "main named", "aria-label": "Add photos", onclick: () => $("files").click() });
 	if (selecting) header(chosen.size === 1 ? "1 chosen" : chosen.size + " chosen", null,
 		el("button", { text: "Choose all", onclick: () => { photos.forEach(p => chosen.add(p.name)); renderAlbum(); } }),
 		el("button", { text: "Cancel", onclick: () => { selecting = false; chosen.clear(); renderAlbum(); } }),
