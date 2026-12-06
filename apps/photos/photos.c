@@ -650,10 +650,12 @@ static void after_scan(void) {
 	redraw();
 }
 
+static bool room_check(void);
 static void rescan(void) {
 	thumb_want_clear();
 	lib_scan();
 	lib_watch_start();
+	room_check();
 	after_scan();
 	web_changed(); // (a page open on a phone or computer asks, and shows it too)
 }
@@ -662,37 +664,61 @@ static void draw_header_title(uint32_t *fb, const char *title, int x, int maxw) 
 	text(fb, F28, title, x, HEAD_Y + BTN_H / 2, C_TEXT, maxw, 0, H);
 }
 
-// How much room there is for more, in the owner's folder's quota (statfs gives its limit as the folder's size), as a line
-#define PHOTO_KB 160 // about what a photo kept at the screen's size takes
+// How much room there is for more, in the owner's folder's quota (statfs gives its limit as the folder's size): checked now and then, and shown in the albums screen's corner as a bar, the part used in blue
+#define PHOTO_KB 160 // about what a photo kept at the screen's size takes (800 by 480, at quality 90)
+static struct { bool known, full; int used; char left[64], right[48]; } room; // (used: of 1000)
+static uint64_t room_at;
 static void size_text(long long b, char *o, size_t n) {
 	if (b >= 1000000000LL) snprintf(o, n, "%.1f GB", b / 1e9);
 	else snprintf(o, n, "%lld MB", b / 1000000);
 }
-static bool space_line(char *o, size_t n, bool *full) {
+// The room left, again: true if what's shown of it has changed
+static bool room_check(void) {
 	struct statvfs v;
-	*full = false;
-	if (statvfs(lib.root, &v) != 0 || !v.f_blocks) return false;
-	long long avail = (long long)v.f_bavail * v.f_frsize, total = (long long)v.f_blocks * v.f_frsize, more = avail / (PHOTO_KB * 1000);
-	if (more < 1) { *full = true; snprintf(o, n, "The OpenFrame is full. Delete some photos to make room for more."); return true; }
-	char a[24], t[24], m[24];
-	size_text(avail, a, sizeof a);
-	size_text(total, t, sizeof t);
-	if (more >= 1000) { // two figures, with a comma
-		long long r = more >= 100000 ? more / 10000 * 10000 : more >= 10000 ? more / 1000 * 1000 : more / 100 * 100;
-		if (r >= 1000000) snprintf(m, sizeof m, "%lld,%03lld,%03lld", r / 1000000, r / 1000 % 1000, r % 1000);
-		else snprintf(m, sizeof m, "%lld,%03lld", r / 1000, r % 1000);
-	} else snprintf(m, sizeof m, "%lld", more >= 100 ? more / 10 * 10 : more);
-	snprintf(o, n, "%s free of %s, room for about %s more photo%s.", a, t, m, more == 1 ? "" : "s");
-	return true;
+	typeof(room) r = { 0 };
+	if (statvfs(lib.root, &v) == 0 && v.f_blocks) {
+		long long avail = (long long)v.f_bavail * v.f_frsize, total = (long long)v.f_blocks * v.f_frsize, more = avail / (PHOTO_KB * 1000);
+		char a[24], t[24];
+		size_text(avail, a, sizeof a);
+		size_text(total, t, sizeof t);
+		const char *au = strchr(a, ' '), *tu = strchr(t, ' ');
+		if (!strcmp(au, tu)) snprintf(r.left, sizeof r.left, "%.*s of %s free", (int)(au - a), a, t); // "77 of 256 MB free"
+		else snprintf(r.left, sizeof r.left, "%s of %s free", a, t);
+		r.known = true;
+		r.full = more < 1;
+		r.used = (int)(1000 - avail * 1000 / total);
+		if (r.full) snprintf(r.right, sizeof r.right, "Full");
+		else {
+			long long n = more >= 100000 ? more / 10000 * 10000 : more >= 10000 ? more / 1000 * 1000 : more >= 1000 ? more / 100 * 100 : more >= 100 ? more / 10 * 10 : more;
+			if (n >= 1000000) snprintf(r.right, sizeof r.right, "about %lld,%03lld,%03lld photos", n / 1000000, n / 1000 % 1000, n % 1000);
+			else if (n >= 1000) snprintf(r.right, sizeof r.right, "about %lld,%03lld photos", n / 1000, n % 1000);
+			else snprintf(r.right, sizeof r.right, "about %lld photo%s", n, n == 1 ? "" : "s");
+		}
+	}
+	bool changed = memcmp(&r, &room, sizeof r) != 0;
+	room = r;
+	return changed;
+}
+#define ROOM_PAD 12
+#define ROOM_H (ROOM_PAD + 18 + 8 + 8 + ROOM_PAD) // its line, a gap, the bar
+static void draw_room(uint32_t *fb) {
+	if (!room.known) return;
+	int lw = text_width(F14, room.left), rw = text_width(F14, room.right);
+	int w = lw + 16 + rw + 2 * ROOM_PAD, x = HEAD_R - w, y = H - 16 - ROOM_H;
+	fill_round(fb, x, y, w, ROOM_H, 12, C_CARD, 255);
+	text(fb, F14, room.left, x + ROOM_PAD, y + ROOM_PAD + 9, C_DIM, 0, 0, H);
+	text_right(fb, F14, room.right, x + w - ROOM_PAD, y + ROOM_PAD + 9, room.full ? C_WARN : C_DIM);
+	int bx = x + ROOM_PAD, by = y + ROOM_PAD + 26, bw = w - 2 * ROOM_PAD;
+	fill_round(fb, bx, by, bw, 8, 4, C_GREY, 255);
+	int uw = room.used * bw / 1000;
+	if (uw > 0) fill_round(fb, bx, by, uw < 8 ? 8 : uw, 8, 4, room.full ? C_WARN : C_ACCENT, 255);
 }
 
 static void draw_albums(uint32_t *fb) {
 	struct scroller *s = &sc[S_ALBUMS];
 	int tiles = lib.n ? lib.n_albums + 1 : 0;
 	int rows = (tiles + COLS - 1) / COLS;
-	char space[160];
-	bool full, have_space = lib.n && space_line(space, sizeof space, &full);
-	sc_limit(s, rows * ALBUM_ROW + (have_space ? 40 : 0), H - TOP);
+	sc_limit(s, rows * ALBUM_ROW + (lib.n && room.known ? ROOM_H : 0), H - TOP); // (room to scroll the last labels clear of the corner)
 	int off = (int)sc_pos(s);
 	for (int k = 0; k < tiles; k++) {
 		int a = k - 1; // -1: All photos, first
@@ -712,7 +738,7 @@ static void draw_albums(uint32_t *fb) {
 		int ty = y < CLIP_TOP ? CLIP_TOP : y;
 		target(x - GAP / 2, ty, THUMB + GAP, y + THUMB + 48 - ty, T_ALBUM, a);
 	}
-	if (have_space) text(fb, F16, space, MARGIN, TOP + rows * ALBUM_ROW - off + 6, full ? C_WARN : C_DIM, W - 2 * MARGIN, CLIP_TOP, H);
+	if (lib.n) draw_room(fb);
 	// the header, over what's scrolled under it
 	fill(fb, 0, 0, W, CLIP_TOP, C_BG);
 	draw_header_title(fb, "Photos", BACK_X, 300);
@@ -1688,6 +1714,7 @@ int main(int argc, char **argv) {
 			if (timeout < 0 || t < timeout) timeout = t;
 		}
 		if (!saver) { int t = prune_at > now ? (int)(prune_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
+		if (!saver && screen == S_ALBUMS) { int t = room_at > now ? (int)(room_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
 		if (touch.hold_at) { int t = touch.hold_at > now ? (int)(touch.hold_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
 		if (kb_repeat_at) { int t = kb_repeat_at > now ? (int)(kb_repeat_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
 		if (web_listening()) { // (now and then: who's still connected, and whether it can stop)
@@ -1754,6 +1781,7 @@ int main(int argc, char **argv) {
 		}
 		now = now_ms();
 		if (rescan_at && now >= rescan_at && !(job_on && !job.finished)) { rescan_at = 0; rescan(); }
+		if (!saver && screen == S_ALBUMS && now >= room_at) { room_at = now + 2000; if (room_check()) redraw(); }
 		if (!saver && now >= prune_at) { prune_at = now + 3600000; thumbs_prune(); lib_save_index(); trash_purge(); }
 		if (touch.hold_at && now >= touch.hold_at) { // held on an album: its sheet, and nothing more from this touch
 			touch.hold_at = 0;

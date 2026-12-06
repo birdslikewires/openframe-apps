@@ -38,6 +38,11 @@ main { padding: 4px 16px 40px; }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 4px 0 16px; }
 .bar { height: 8px; background: var(--grey); border-radius: 4px; overflow: hidden; margin: 8px 0 4px; }
 .bar div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+.room { display: inline-block; min-width: 260px; max-width: 100%; background: var(--card); border-radius: 12px; padding: 10px 12px 12px; margin: 4px 0 12px; font-size: 14px; color: var(--dim); }
+.room .line { display: flex; justify-content: space-between; gap: 16px; }
+.room .bar { margin: 8px 0 0; }
+.room.full .bar div { background: var(--warn); }
+.room.full .right { color: var(--warn); }
 #status { transition: opacity .4s; }
 #status.going { opacity: 0; }
 #status { padding: 0 16px 8px; }
@@ -96,11 +101,21 @@ function el(tag, props, ...kids) {
 }
 function count(n) { return n === 1 ? "1 photo" : n + " photos"; }
 function size(b) { return b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.floor(b / 1e6) + " MB"; }
-function spaceText(free, total) { // (about 160 KB a photo, kept at the screen's size)
+// The room left on the OpenFrame, as on its screen: "77 of 256 MB free", "about 480 photos" (at about 160 KB a photo, kept at the screen's size), and a bar of what's used
+function roomParts(free, total) {
+	const f = size(free), t = size(total), fu = f.split(" ")[1], tu = t.split(" ")[1];
 	const more = Math.floor(free / 160000);
-	if (more < 1) return "Your OpenFrame is full. Delete some photos to make room for more.";
-	const r = more >= 1000 ? Number(more.toPrecision(2)) : more >= 100 ? Math.floor(more / 10) * 10 : more;
-	return size(free) + " free of " + size(total) + " on your OpenFrame, room for about " + r.toLocaleString("en-GB") + " more photo" + (more === 1 ? "" : "s") + ".";
+	const n = more >= 100000 ? Math.floor(more / 10000) * 10000 : more >= 10000 ? Math.floor(more / 1000) * 1000 : more >= 1000 ? Math.floor(more / 100) * 100 : more >= 100 ? Math.floor(more / 10) * 10 : more;
+	return { left: (fu === tu ? f.split(" ")[0] : f) + " of " + t + " free", right: more < 1 ? "Full" : "about " + n.toLocaleString("en-GB") + " photo" + (n === 1 ? "" : "s"), used: total > 0 ? 1 - free / total : 0, full: more < 1 };
+}
+function showRoom(free, total) {
+	const r = document.querySelector(".room");
+	if (!r || !(free >= 0) || !(total > 0)) return;
+	const p = roomParts(free, total);
+	r.querySelector(".left").textContent = p.left;
+	r.querySelector(".right").textContent = p.right;
+	r.querySelector(".bar div").style.width = (p.used * 100).toFixed(1) + "%";
+	r.classList.toggle("full", p.full);
 }
 function albumName(a) { return a === "" ? "Photos in no album" : a; }
 function thumbUrl(album, name) { return "/api/thumb?album=" + enc(album) + "&name=" + enc(name); }
@@ -177,9 +192,10 @@ function renderAlbums() {
 	m.append(g);
 	const foot = el("div", { cls: "foot" });
 	if (state.deleted) foot.append(el("div", { cls: "row" }, el("button", { text: "Recently deleted (" + state.deleted + ")", onclick: () => { at = true; renderDeleted(); } })));
-	if (state.free >= 0) foot.append(el("p", { cls: state.free < 160000 ? "warn" : "note", text: spaceText(state.free, state.total) }));
+	if (state.free >= 0 && state.total > 0) foot.append(el("div", { cls: "room" }, el("div", { cls: "line" }, el("span", { cls: "left" }), el("span", { cls: "right" })), el("div", { cls: "bar" }, el("div"))));
 	foot.append(el("p", { cls: "note", text: "Albums are folders on the OpenFrame. JPEG and PNG photos are shown, and photos from an iPhone are sent as JPEG. Photos are kept at the size of the OpenFrame's screen, so they're made smaller on this " + (/Mobi|Android|iPhone|iPad/.test(navigator.userAgent) ? "phone" : "computer") + " before they're sent." }));
 	m.append(foot);
+	showRoom(state.free, state.total);
 }
 
 function renderAlbum() {
@@ -436,6 +452,7 @@ async function changes() {
 			if (x.n > seenRename && seenV !== null && at === x.from) at = x.to;
 			seenRename = Math.max(seenRename, x.n);
 		}
+		showRoom(j.free, j.total); // (the room left follows what's changed anywhere, photos or not)
 		if (seenV === null) seenV = j.v;
 		else if (j.v !== seenV && !sending) { seenV = j.v; await load(); }
 	} catch (e) {

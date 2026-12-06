@@ -384,6 +384,14 @@ static int photos_in(int dir, struct entry **out) {
 
 static int cmp_str(const void *a, const void *b) { return strcasecmp(*(char *const *)a, *(char *const *)b); }
 
+// "free" and "total": the owner's folder's quota, as statfs gives it (-1 if it can't)
+static void room_json(struct sb *b) {
+	struct statvfs v;
+	long long avail = -1, total = -1;
+	if (statvfs(lib.root, &v) == 0 && v.f_blocks) { avail = (long long)v.f_bavail * v.f_frsize; total = (long long)v.f_blocks * v.f_frsize; }
+	sb_add(b, "\"free\":%lld,\"total\":%lld", avail, total);
+}
+
 static void api_state(struct conn *c) {
 	int root = root_open();
 	if (root < 0) { json(c, 500, "{}"); return; }
@@ -436,10 +444,9 @@ static void api_state(struct conn *c) {
 	struct trashed *t;
 	int nt = trash_list(&t);
 	free(t);
-	struct statvfs v; // (the owner's folder's quota, as statfs gives it)
-	long long avail = -1, total = -1;
-	if (statvfs(lib.root, &v) == 0 && v.f_blocks) { avail = (long long)v.f_bavail * v.f_frsize; total = (long long)v.f_blocks * v.f_frsize; }
-	sb_add(&b, "},\"deleted\":%d,\"free\":%lld,\"total\":%lld}", nt, avail, total);
+	sb_add(&b, "},\"deleted\":%d,", nt);
+	room_json(&b);
+	sb_add(&b, "}");
 	close(root);
 	json(c, 200, b.p ? b.p : "{}");
 	free(b.p);
@@ -756,7 +763,9 @@ static void api_changes(struct conn *c) {
 		sb_add(&b, "}");
 	}
 	pthread_mutex_unlock(&mx);
-	sb_add(&b, "]}");
+	sb_add(&b, "],");
+	room_json(&b); // (so the page's bar follows the room left as it changes)
+	sb_add(&b, "}");
 	json(c, 200, b.p ? b.p : "{}");
 	free(b.p);
 }
