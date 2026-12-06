@@ -664,36 +664,29 @@ static void draw_header_title(uint32_t *fb, const char *title, int x, int maxw) 
 	text(fb, F28, title, x, HEAD_Y + BTN_H / 2, C_TEXT, maxw, 0, H);
 }
 
-// How much room there is for more, in the owner's folder's quota (statfs gives its limit as the folder's size): checked now and then, and shown in the albums screen's corner as a bar, the part used in blue, with what's used in words beside room for how many more
+// How much of the owner's folder's quota is used (statfs gives its limit as the folder's size): checked now and then, and shown in the albums screen's corner as "178 of 256 MB used" over a bar, the part used in blue (amber once there's no room for another photo)
 #define PHOTO_KB 160 // about what a photo kept at the screen's size takes (800 by 480, at quality 90)
-static struct { bool known, full; int used; char left[64], right[48]; } room; // (used: of 1000)
+static struct { bool known, full; int used; char line[64]; } room; // (used: of 1000)
 static uint64_t room_at;
 static void size_text(long long b, char *o, size_t n) {
 	if (b >= 1000000000LL) snprintf(o, n, "%.1f GB", b / 1e9);
 	else snprintf(o, n, "%lld MB", b / 1000000);
 }
-// The room left, again: true if what's shown of it has changed
+// The room, again: true if what's shown of it has changed
 static bool room_check(void) {
 	struct statvfs v;
 	typeof(room) r = { 0 };
 	if (statvfs(lib.root, &v) == 0 && v.f_blocks) {
-		long long avail = (long long)v.f_bavail * v.f_frsize, total = (long long)v.f_blocks * v.f_frsize, more = avail / (PHOTO_KB * 1000);
-		char a[24], t[24]; // (what's used, as the bar shows it)
+		long long avail = (long long)v.f_bavail * v.f_frsize, total = (long long)v.f_blocks * v.f_frsize;
+		char a[24], t[24];
 		size_text(total - avail, a, sizeof a);
 		size_text(total, t, sizeof t);
 		const char *au = strchr(a, ' '), *tu = strchr(t, ' ');
-		if (!strcmp(au, tu)) snprintf(r.left, sizeof r.left, "%.*s of %s used", (int)(au - a), a, t); // "179 of 256 MB used"
-		else snprintf(r.left, sizeof r.left, "%s of %s used", a, t);
+		if (!strcmp(au, tu)) snprintf(r.line, sizeof r.line, "%.*s of %s used", (int)(au - a), a, t);
+		else snprintf(r.line, sizeof r.line, "%s of %s used", a, t);
 		r.known = true;
-		r.full = more < 1;
+		r.full = avail < PHOTO_KB * 1000;
 		r.used = (int)(1000 - avail * 1000 / total);
-		if (r.full) snprintf(r.right, sizeof r.right, "Full");
-		else {
-			long long n = more >= 100000 ? more / 10000 * 10000 : more >= 10000 ? more / 1000 * 1000 : more >= 1000 ? more / 100 * 100 : more >= 100 ? more / 10 * 10 : more;
-			if (n >= 1000000) snprintf(r.right, sizeof r.right, "about %lld,%03lld,%03lld more photos", n / 1000000, n / 1000 % 1000, n % 1000);
-			else if (n >= 1000) snprintf(r.right, sizeof r.right, "about %lld,%03lld more photos", n / 1000, n % 1000);
-			else snprintf(r.right, sizeof r.right, "about %lld more photo%s", n, n == 1 ? "" : "s");
-		}
 	}
 	bool changed = memcmp(&r, &room, sizeof r) != 0;
 	room = r;
@@ -703,11 +696,9 @@ static bool room_check(void) {
 #define ROOM_H (ROOM_PAD + 18 + 8 + 8 + ROOM_PAD) // its line, a gap, the bar
 static void draw_room(uint32_t *fb) {
 	if (!room.known) return;
-	int lw = text_width(F14, room.left), rw = text_width(F14, room.right);
-	int w = lw + 16 + rw + 2 * ROOM_PAD, x = HEAD_R - w, y = H - 16 - ROOM_H;
+	int w = text_width(F14, room.line) + 2 * ROOM_PAD, x = HEAD_R - w, y = H - 16 - ROOM_H;
 	fill_round(fb, x, y, w, ROOM_H, 12, C_CARD, 255);
-	text(fb, F14, room.left, x + ROOM_PAD, y + ROOM_PAD + 9, C_DIM, 0, 0, H);
-	text_right(fb, F14, room.right, x + w - ROOM_PAD, y + ROOM_PAD + 9, room.full ? C_WARN : C_DIM);
+	text(fb, F14, room.line, x + ROOM_PAD, y + ROOM_PAD + 9, room.full ? C_WARN : C_DIM, 0, 0, H);
 	int bx = x + ROOM_PAD, by = y + ROOM_PAD + 26, bw = w - 2 * ROOM_PAD;
 	fill_round(fb, bx, by, bw, 8, 4, C_GREY, 255);
 	int uw = room.used * bw / 1000;
