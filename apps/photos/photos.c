@@ -68,6 +68,7 @@ static double ease_io(double t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * 
 #define BACK_X 16
 #define BACK_W 176
 #define HEAD_R (W - BACK_X) // the header's right edge: as far in as it is down
+#define TITLE_X (BACK_X + 6) // the albums screen's title: a little further in, as bare text looks further out than a button's edge
 #define BTN_H 48
 #define BTN_PAD 24
 #define BTN_MIN 160
@@ -740,7 +741,7 @@ static void draw_albums(uint32_t *fb) {
 	if (lib.n) draw_room(fb);
 	// the header, over what's scrolled under it
 	fill(fb, 0, 0, W, CLIP_TOP, C_BG);
-	draw_header_title(fb, "Photos", BACK_X, 300);
+	draw_header_title(fb, "Photos", TITLE_X, 300);
 	int right = HEAD_R;
 	if (!job_on) { // a phone or computer: an icon button
 		bool p = is_pressed(T_REMOTE, 0);
