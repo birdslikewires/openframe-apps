@@ -49,10 +49,15 @@ main { padding: 4px 16px 40px; }
 #login h1 { white-space: normal; margin-bottom: 8px; }
 #pin { font: 32px/1 ui-monospace, Menlo, monospace; letter-spacing: 10px; text-align: center; width: 100%; padding: 14px; margin: 16px 0 8px; border-radius: 10px; border: 0; background: var(--card); color: var(--text); }
 #login button { width: 100%; justify-content: center; }
-#view { position: fixed; inset: 0; background: #000; display: none; z-index: 5; align-items: center; justify-content: center; }
+#view { position: fixed; inset: 0; background: #000; display: none; z-index: 5; align-items: center; justify-content: center; touch-action: pinch-zoom; overscroll-behavior: contain; } /* (a swipe is ours, for the next photo, not the browser's back) */
 #view.on { display: flex; }
 #view img { max-width: 100%; max-height: 100%; }
-#view .top { position: absolute; top: 0; left: 0; right: 0; display: flex; gap: 10px; padding: 12px; background: linear-gradient(rgba(0, 0, 0, .65), transparent); }
+#view .top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 10px; padding: 12px; background: linear-gradient(rgba(0, 0, 0, .65), transparent); }
+#viewpos { flex: 1; text-align: center; color: var(--dim); font-size: 14px; white-space: nowrap; }
+#view .step { position: absolute; top: 50%; transform: translateY(-50%); width: 52px; height: 52px; min-height: 0; padding: 0; justify-content: center; border-radius: 50%; background: rgba(58, 74, 90, .75); }
+#view .step:disabled { opacity: 0; pointer-events: none; }
+#viewprev { left: 12px; }
+#viewnext { right: 12px; }
 .drop main { outline: 3px dashed var(--accent); outline-offset: -6px; }
 .hide { display: none !important; }
 .empty { text-align: center; padding: 48px 16px; }
@@ -74,7 +79,7 @@ main { padding: 4px 16px 40px; }
 	<div id="status" class="hide"><div id="statustext"></div><div class="bar"><div id="statusbar"></div></div></div>
 	<main id="main"></main>
 </div>
-<div id="view"><img id="viewimg" alt=""><div class="top"><button id="viewclose">Close</button><span style="flex: 1"></span><a id="viewsave" class="btn" download>Download</a></div></div>
+<div id="view"><img id="viewimg" alt=""><button id="viewprev" class="step" aria-label="Previous photo"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button><button id="viewnext" class="step" aria-label="Next photo"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button><div class="top"><button id="viewclose">Close</button><span id="viewpos"></span><a id="viewsave" class="btn" download>Download</a></div></div>
 <input type="file" id="files" multiple accept="image/jpeg,image/png" class="hide">
 <script>
 "use strict";
@@ -209,7 +214,7 @@ function renderAlbum() {
 	for (const p of photos) {
 		const t = el("div", { cls: "tile" + (chosen.has(p.name) ? " sel" : "") }, el("img", { cls: "sq", loading: "lazy", alt: "", src: thumbUrl(at, p.name) }), el("div", { cls: "tick" }));
 		t.onclick = () => {
-			if (!selecting) return show("/api/photo?album=" + enc(at) + "&name=" + enc(p.name), p.name);
+			if (!selecting) return show(photos.indexOf(p));
 			chosen.has(p.name) ? chosen.delete(p.name) : chosen.add(p.name);
 			renderAlbum();
 		};
@@ -240,13 +245,49 @@ function renderDeleted() {
 	});
 }
 
-function show(url, name) {
+// A photo of the album shown, full size, with the one before and after a tap, an arrow key or a swipe away
+let viewing = -1, viewName = "";
+function photoUrl(i) { return "/api/photo?album=" + enc(at) + "&name=" + enc(photos[i].name); }
+function show(i) {
+	if (i < 0 || i >= photos.length) return;
+	viewing = i;
+	viewName = photos[i].name;
+	const url = photoUrl(i);
 	$("viewimg").src = url;
 	$("viewsave").href = url;
-	$("viewsave").setAttribute("download", name);
+	$("viewsave").setAttribute("download", viewName);
+	$("viewpos").textContent = photos.length > 1 ? (i + 1) + " of " + photos.length : "";
+	$("viewprev").disabled = i === 0;
+	$("viewnext").disabled = i === photos.length - 1;
+	for (const j of [i + 1, i - 1]) if (j >= 0 && j < photos.length) new Image().src = photoUrl(j); // (ready before it's asked for)
 	$("view").classList.add("on");
 }
-$("viewclose").onclick = () => { $("view").classList.remove("on"); $("viewimg").removeAttribute("src"); };
+function step(d) { // (from where the photo shown is now, should the album have changed meanwhile)
+	if (viewing < 0) return;
+	if (at === null || at === true) return closeView(); // (its album gone meanwhile)
+	const now = photos.findIndex(p => p.name === viewName);
+	show((now >= 0 ? now : Math.min(viewing, photos.length) - (d > 0 ? 1 : 0)) + d);
+}
+function closeView() { viewing = -1; $("view").classList.remove("on"); $("viewimg").removeAttribute("src"); }
+$("viewclose").onclick = closeView;
+$("viewprev").onclick = () => step(-1);
+$("viewnext").onclick = () => step(1);
+document.addEventListener("keydown", e => {
+	if (viewing < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
+	if (e.key === "ArrowLeft") step(-1);
+	else if (e.key === "ArrowRight") step(1);
+	else if (e.key === "Escape") closeView();
+	else return;
+	e.preventDefault();
+});
+let swipeX = null, swipeY = 0;
+$("view").addEventListener("touchstart", e => { if (e.touches.length === 1) { swipeX = e.touches[0].clientX; swipeY = e.touches[0].clientY; } else swipeX = null; }, { passive: true });
+$("view").addEventListener("touchend", e => {
+	if (swipeX === null || e.changedTouches.length !== 1) return;
+	const dx = e.changedTouches[0].clientX - swipeX, dy = e.changedTouches[0].clientY - swipeY;
+	swipeX = null;
+	if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) step(dx < 0 ? 1 : -1);
+});
 
 /* ---- changes ---- */
 
