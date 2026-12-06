@@ -1,5 +1,5 @@
 # HamClock for the OpenFrame's 800x480 screen, from openhamclock/hamclock's stable release (HC_RELEASE-stable.txt there). shop.txt's version= is the release; change SHA256 with it. It isn't setuid, unlike upstream's 'make install' as root, which only needs that for GPIO on a Raspberry Pi.
-SHA256=90db9bb4384cda483c5fb7b8589fc24201894c77bc8d3a0870d7f51d4aa6253c
+SHA256=c5a843ed9c3bbd9572b9ffec3a8187ce8478b15b11b5e4454a3bb582f0797b5a
 TAG=v$UPSTREAM.0
 ZIP=ESPHamClock-V$UPSTREAM.zip
 
