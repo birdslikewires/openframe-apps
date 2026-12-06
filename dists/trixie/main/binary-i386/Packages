@@ -31,16 +31,16 @@ X-Sprite-Licence: BSD-3-Clause, GPL-2.0-or-later
 X-Sprite-Name: Freedoom
 
 Package: ofapp-hamclock
-Version: 4.33-26.12.2
+Version: 4.34-26.12.4
 Architecture: i386
 Maintainer: OpenFrame Project <noreply@openbeak.net>
-Installed-Size: 2168
+Installed-Size: 2229
 Depends: libc6 (>= 2.38), libgcc-s1 (>= 4.2), libstdc++6 (>= 11), libx11-6
-Filename: pool/trixie/ofapp-hamclock_4.33-26.12.2_i386.deb
-Size: 762480
-MD5sum: a299ce948868129b7c20feb8ea00c33b
-SHA1: 40631393cc172fdf84b78dae3059db6f9cad59d4
-SHA256: 5007400487ef15af7ebf15656b4cd176306fa4f30b9f6b3f56a208f56a0a48bc
+Filename: pool/trixie/ofapp-hamclock_4.34-26.12.4_i386.deb
+Size: 787480
+MD5sum: 84c0a5631e7f69201c3e04fde5017eb0
+SHA1: 1e74c735c4a1f4c1ad853df192e629aabb4fa180
+SHA256: b9021ac3b6513c3fe31b0862aebbada737174139cc58ba9ff7db9fb8d7a44001
 Section: misc
 Priority: optional
 Homepage: https://github.com/openhamclock/hamclock
@@ -87,6 +87,37 @@ X-Sprite-Icon: server
 X-Sprite-Kind: service
 X-Sprite-Licence: GPL-2.0
 X-Sprite-Name: Lyrion Music Server
+
+Package: ofapp-photos
+Version: 26.12.19
+Architecture: i386
+Maintainer: OpenFrame Project <noreply@openbeak.net>
+Installed-Size: 1490
+Depends: libc6 (>= 2.38), libfreetype6 (>= 2.2.1), libjpeg62-turbo (>= 1.3.1), libpng16-16t64 (>= 1.6.46), libwayland-client0 (>= 1.20.0)
+Filename: pool/trixie/ofapp-photos_26.12.19_i386.deb
+Size: 537964
+MD5sum: 7d0b880498b6e9afa9dfa8396755be8e
+SHA1: 67906d74f3e6d0a230939cae948af448bce9cb1e
+SHA256: 216cc573e766ee8d414fa4adc529f11e25e375b39d769ae82711360f29d10bb8
+Section: misc
+Priority: optional
+Homepage: https://github.com/birdslikewires/openframe-apps/tree/main/apps/photos
+Description: Your photos, by album, and a slideshow screensaver.
+ Photos shows the pictures kept on your OpenFrame, each folder of them an album, with every photo in All photos too. Tap one to see it full screen, and swipe to the next. Touch and hold an album to rename or delete it. Photos from the OpenFrame's old OpenPeak software are there already. Your photos are kept in a folder called photos in the OpenFrame's storage.
+ .
+ To bring photos in, plug in a USB stick and tap Import. Each folder on the stick becomes an album, and photos already on the OpenFrame are left out, so importing again only adds what's new. Export copies your albums back onto a stick, in a folder called OpenFrame Photos. JPEG and PNG pictures are shown. Photos you add are kept at the size of the OpenFrame's screen, so they take up much less room. The bar in the corner of your albums shows how much room is used.
+ .
+ You can send photos from a phone or computer too. Tap the button at the top right of Photos, then scan the code with your phone's camera, or go to the address it shows and enter the PIN. From there you can add photos to an album, make albums, and delete photos. Your phone or computer makes each photo smaller before sending it, so it arrives quickly. Photos deleted from the page or on the OpenFrame can be restored for 30 days.
+ .
+ Photos can be the screensaver too, chosen in Settings under Display. It fades from what's on the screen to your photos, one crossfading into the next. Tap Slideshow in Photos to choose which albums it shows, in what order, and for how long each.
+X-Sprite-Allow: media network
+X-Sprite-Author: Andrew Davison
+X-Sprite-Color: e0559a
+X-Sprite-Community: https://github.com/birdslikewires/openframe-apps/issues
+X-Sprite-Icon: images
+X-Sprite-Kind: app
+X-Sprite-Licence: GPL-3.0-or-later
+X-Sprite-Name: Photos
 
 Package: ofapp-shairport-sync
 Version: 5.6.3-26.12.1
