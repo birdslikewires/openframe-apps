@@ -1,14 +1,14 @@
 Package: ofapp-photos
-Version: 26.12.12
+Version: 26.12.19
 Architecture: i386
 Maintainer: OpenFrame Project <noreply@openbeak.net>
-Installed-Size: 1482
+Installed-Size: 1490
 Depends: libc6 (>= 2.38), libfreetype6 (>= 2.2.1), libjpeg62-turbo (>= 1.3.1), libpng16-16t64 (>= 1.6.46), libwayland-client0 (>= 1.20.0)
-Filename: pool/trixie-testing/ofapp-photos_26.12.12_i386.deb
-Size: 535420
-MD5sum: e72b98ce4585f0d7835e11b9e9e6dff8
-SHA1: 1bbf5284f0eeeb6db30a9bae719c72c5d4c30aa9
-SHA256: 7776df10bf1aefe60e37e32cd8458866dc316b9f6640af55fe783f4815aa71bc
+Filename: pool/trixie-testing/ofapp-photos_26.12.19_i386.deb
+Size: 537964
+MD5sum: 7d0b880498b6e9afa9dfa8396755be8e
+SHA1: 67906d74f3e6d0a230939cae948af448bce9cb1e
+SHA256: 216cc573e766ee8d414fa4adc529f11e25e375b39d769ae82711360f29d10bb8
 Section: misc
 Priority: optional
 Homepage: https://github.com/birdslikewires/openframe-apps/tree/main/apps/photos
