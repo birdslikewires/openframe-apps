@@ -37,7 +37,10 @@ static bool is_png(const char *path) {
 
 /* ---- EXIF: the turn (Orientation) and when it was taken (DateTimeOriginal) ---- */
 
-#define SOFTWARE "OpenFrame Photos, from " // (then the size in bytes of the photo it was made from)
+#define SOFTWARE "OpenFrame Photos" // (EXIF Software, in the photos we keep; the size of the photo each was made from is in its XMP)
+#define XMP_ID "http://ns.adobe.com/xap/1.0/" // (an APP1 block of XMP starts with this and a 0)
+#define XMP_NS "https://openbeak.net/ns/photos/1.0/"
+#define XMP_SIZE "ofphotos:OriginalSize=\""
 
 struct tiff { const uint8_t *b; size_t n; bool le; };
 static unsigned t16(struct tiff *t, size_t o) { return o + 2 > t->n ? 0 : t->le ? t->b[o] | t->b[o + 1] << 8 : t->b[o] << 8 | t->b[o + 1]; }
@@ -61,9 +64,10 @@ static time_t exif_time(struct tiff *t, size_t entry) {
 	return timegm(&tm); // (the camera's local time, kept as it reads: only compared with others)
 }
 
-// The APP1 Exif block's TIFF data
-static void exif_parse(const uint8_t *b, size_t n, struct meta *m) {
-	if (n < 14 || memcmp(b, "Exif\0\0", 6)) return;
+// The APP1 Exif block's TIFF data; true if Software says the photo's one of ours (so its XMP says what it was made from)
+static bool exif_parse(const uint8_t *b, size_t n, struct meta *m) {
+	bool ours = false;
+	if (n < 14 || memcmp(b, "Exif\0\0", 6)) return false;
 	struct tiff t = { b + 6, n - 6, b[6] == 'I' };
 	uint32_t ifd = t32(&t, 4), sub = 0;
 	time_t dt0 = 0, dto = 0, dtd = 0;
@@ -74,14 +78,9 @@ static void exif_parse(const uint8_t *b, size_t n, struct meta *m) {
 			size_t e = ifd + 2 + i * 12;
 			unsigned tag = t16(&t, e);
 			if (pass == 0 && tag == 0x0112) { unsigned o = t16(&t, e + 8); if (o >= 1 && o <= 8) m->orient = (int)o; }
-			else if (pass == 0 && tag == 0x0131) { // Software: ours says the size of the photo it was made from
+			else if (pass == 0 && tag == 0x0131) { // Software: is it ours?
 				uint32_t count = t32(&t, e + 4), off = count <= 4 ? (uint32_t)(e + 8) : t32(&t, e + 8);
-				if (count > sizeof SOFTWARE && count < 80 && off <= t.n && t.n - off >= count && !memcmp(t.b + off, SOFTWARE, sizeof SOFTWARE - 1)) {
-					char v[80]; // (copied, ended: the field needn't be)
-					memcpy(v, t.b + off, count);
-					v[count] = 0;
-					m->src_size = strtoll(v + sizeof SOFTWARE - 1, NULL, 10);
-				}
+				ours = count >= sizeof SOFTWARE - 1 && count <= sizeof SOFTWARE && off <= t.n && t.n - off >= count && !memcmp(t.b + off, SOFTWARE, sizeof SOFTWARE - 1);
 			}
 			else if (pass == 0 && tag == 0x8769) sub = t32(&t, e + 8);
 			else if (pass == 0 && tag == 0x0132) dt0 = exif_time(&t, e);
@@ -92,6 +91,19 @@ static void exif_parse(const uint8_t *b, size_t n, struct meta *m) {
 	}
 	time_t d = dto ? dto : dtd ? dtd : dt0;
 	if (d) { m->date = d; m->from_exif = true; }
+	return ours;
+}
+
+// An APP1 XMP block of ours: the size of the photo it was made from (ofphotos:OriginalSize, an attribute, as we write it)
+static void xmp_parse(const uint8_t *b, size_t n, struct meta *m) {
+	if (n < sizeof XMP_ID || memcmp(b, XMP_ID, sizeof XMP_ID)) return; // (its 0 included)
+	char *x = malloc(n + 1); // (ended, to search)
+	if (!x) return;
+	memcpy(x, b, n);
+	x[n] = 0;
+	const char *v = strstr(x + sizeof XMP_ID, XMP_SIZE);
+	if (strstr(x + sizeof XMP_ID, XMP_NS) && v) m->src_size = strtoll(v + sizeof XMP_SIZE - 1, NULL, 10);
+	free(x);
 }
 
 // Its EXIF, from the JPEG's markers before the picture starts
@@ -106,18 +118,23 @@ bool img_meta_at(int dir, const char *path, struct meta *m) {
 	if (is_png(path)) { close(fd); return true; }
 	uint8_t hdr[4];
 	if (read(fd, hdr, 2) != 2 || hdr[0] != 0xff || hdr[1] != 0xd8) { close(fd); return true; }
+	bool ours = false;
 	for (int segs = 0; segs < 64; segs++) {
 		if (read(fd, hdr, 4) != 4 || hdr[0] != 0xff) break;
 		unsigned mk = hdr[1], len = (unsigned)hdr[2] << 8 | hdr[3];
 		if (mk == 0xda || mk == 0xd9 || len < 2) break; // the picture itself: no more markers
 		if (mk == 0xe1 && len > 8) {
 			uint8_t *b = malloc(len - 2);
-			if (b && read(fd, b, len - 2) == (ssize_t)(len - 2) && !memcmp(b, "Exif\0\0", 6)) {
-				exif_parse(b, len - 2, m);
+			bool got = b && read(fd, b, len - 2) == (ssize_t)(len - 2);
+			if (got && !ours && !memcmp(b, "Exif\0\0", 6)) {
+				ours = exif_parse(b, len - 2, m);
 				free(b);
-				break;
+				if (!ours) break; // (only ours go on to the XMP block that follows)
+				continue;
 			}
+			if (got && ours) { xmp_parse(b, len - 2, m); free(b); break; }
 			free(b);
+			if (!got) break;
 			continue;
 		}
 		if (lseek(fd, len - 2, SEEK_CUR) < 0) break;
@@ -410,17 +427,18 @@ bool img_load_square(const char *path, int n, struct img *out) {
 
 /* ---- thumbnails on disk: small JPEGs ---- */
 
-static bool jpeg_write(FILE *f, const struct img *i, int quality, const uint8_t *app1, size_t app1_n);
+struct markers { uint8_t exif[160], xmp[640]; size_t exif_n, xmp_n; };
+static bool jpeg_write(FILE *f, const struct img *i, int quality, const struct markers *mk);
 bool jpeg_save(const char *path, const struct img *i, int quality) {
 	char tmp[600];
 	snprintf(tmp, sizeof tmp, "%s.part", path);
 	FILE *f = fopen(tmp, "wbe");
 	if (!f) return false;
-	if (!jpeg_write(f, i, quality, NULL, 0)) { fclose(f); unlink(tmp); return false; }
+	if (!jpeg_write(f, i, quality, NULL)) { fclose(f); unlink(tmp); return false; }
 	if (fclose(f) != 0) { unlink(tmp); return false; }
 	return rename(tmp, path) == 0;
 }
-static bool jpeg_write(FILE *f, const struct img *i, int quality, const uint8_t *app1, size_t app1_n) {
+static bool jpeg_write(FILE *f, const struct img *i, int quality, const struct markers *mk) {
 	struct jpeg_compress_struct c;
 	struct jerr e;
 	c.err = jpeg_std_error(&e.pub);
@@ -435,7 +453,10 @@ static bool jpeg_write(FILE *f, const struct img *i, int quality, const uint8_t 
 	jpeg_set_defaults(&c);
 	jpeg_set_quality(&c, quality, TRUE);
 	jpeg_start_compress(&c, TRUE);
-	if (app1) jpeg_write_marker(&c, JPEG_APP0 + 1, app1, (unsigned)app1_n);
+	if (mk) {
+		jpeg_write_marker(&c, JPEG_APP0 + 1, mk->exif, (unsigned)mk->exif_n);
+		jpeg_write_marker(&c, JPEG_APP0 + 1, mk->xmp, (unsigned)mk->xmp_n);
+	}
 	while (c.next_scanline < c.image_height) {
 		JSAMPROW row = (JSAMPROW)(i->px + (size_t)c.next_scanline * i->w);
 		jpeg_write_scanlines(&c, &row, 1);
@@ -445,12 +466,12 @@ static bool jpeg_write(FILE *f, const struct img *i, int quality, const uint8_t 
 	return !ferror(f);
 }
 
-/* ---- kept for the screen: a photo no bigger than it, with its date and where it came from in its EXIF ---- */
+/* ---- kept for the screen: a photo no bigger than it, with its date in its EXIF and where it came from in its XMP ---- */
 
-// The Exif block (after its "Exif\0\0"): IFD0 with Software and a pointer to the Exif IFD, which has DateTimeOriginal (if taken isn't 0). Big-endian.
-static size_t exif_build(uint8_t *o, size_t cap, time_t taken, long long src_size) {
-	char sw[64], dt[64]; // (dt: 19 and its end, but room for what the compiler can't rule out)
-	snprintf(sw, sizeof sw, SOFTWARE "%lld", src_size);
+// The Exif block (after its "Exif\0\0"): IFD0 with Software, YCbCrPositioning and a pointer to the Exif IFD, which has DateTimeOriginal (if taken isn't 0). Big-endian.
+static size_t exif_build(uint8_t *o, size_t cap, time_t taken) {
+	const char *sw = SOFTWARE;
+	char dt[64]; // (19 and its end, but room for what the compiler can't rule out)
 	size_t swn = strlen(sw) + 1, swpad = swn + (swn & 1); // (what follows starts on an even offset, as TIFF wants)
 	struct tm tm;
 	if (taken) { gmtime_r(&taken, &tm); snprintf(dt, sizeof dt, "%04d:%02d:%02d %02d:%02d:%02d", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec); }
@@ -461,11 +482,12 @@ static size_t exif_build(uint8_t *o, size_t cap, time_t taken, long long src_siz
 	const char *hdr = "Exif\0\0MM";
 	for (int k = 0; k < 8; k++) B(hdr[k]);
 	U16(42); U32(8);
-	// IFD0 at 8: Software, and (with a date) a pointer to the Exif IFD; then the next IFD (none), then Software's text
-	int ne = taken ? 2 : 1;
+	// IFD0 at 8, its tags in order: Software, YCbCrPositioning (which EXIF wants in a JPEG; 1, centred, as libjpeg makes it), and (with a date) a pointer to the Exif IFD; then the next IFD (none), then Software's text
+	int ne = taken ? 3 : 2;
 	uint32_t sw_at = 8 + 2 + (uint32_t)ne * 12 + 4, exif_at = sw_at + (uint32_t)swpad;
 	U16(ne);
 	U16(0x0131); U16(2); U32(swn); U32(sw_at);
+	U16(0x0213); U16(3); U32(1); U16(1); U16(0);
 	if (taken) { U16(0x8769); U16(4); U32(1); U32(exif_at); }
 	U32(0);
 	for (size_t k = 0; k < swpad; k++) B(k < swn ? sw[k] : 0);
@@ -480,6 +502,21 @@ static size_t exif_build(uint8_t *o, size_t cap, time_t taken, long long src_siz
 	#undef U16
 	#undef U32
 	return n <= cap ? n : 0;
+}
+
+// The XMP block: the size in bytes of the photo it was made from, so sending or importing that photo again finds this one
+static size_t xmp_build(uint8_t *o, size_t cap, long long src_size) {
+	int n = snprintf((char *)o, cap, "%s%c<?xpacket begin=\"\xef\xbb\xbf\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>"
+		"<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
+		"<rdf:Description rdf:about=\"\" xmlns:ofphotos=\"" XMP_NS "\" " XMP_SIZE "%lld\"/>"
+		"</rdf:RDF></x:xmpmeta><?xpacket end=\"r\"?>", XMP_ID, 0, src_size);
+	return n > 0 && (size_t)n < cap ? (size_t)n : 0;
+}
+
+static bool markers_build(struct markers *mk, time_t taken, long long src_size) {
+	mk->exif_n = exif_build(mk->exif, sizeof mk->exif, taken);
+	mk->xmp_n = xmp_build(mk->xmp, sizeof mk->xmp, src_size);
+	return mk->exif_n && mk->xmp_n;
 }
 
 bool img_too_big(const char *path) {
@@ -498,13 +535,13 @@ bool img_shrink_to(const char *path, int out, time_t taken, long long src_size) 
 	int le = errno;
 	pthread_mutex_unlock(&keeping);
 	if (!loaded) { errno = le == ENOMEM ? ENOMEM : EINVAL; return false; } // (EINVAL: not a picture it could read whole)
-	uint8_t app1[160];
-	size_t n = exif_build(app1, sizeof app1, taken, src_size);
+	struct markers mk;
+	bool built = markers_build(&mk, taken, src_size);
 	int fd = dup(out);
 	FILE *f = fd >= 0 ? fdopen(fd, "wb") : NULL;
 	if (!f) { if (fd >= 0) close(fd); img_free(&i); return false; }
 	errno = 0;
-	bool ok = n && jpeg_write(f, &i, KEEP_QUALITY, app1, n);
+	bool ok = built && jpeg_write(f, &i, KEEP_QUALITY, &mk);
 	if (fflush(f) != 0) ok = false;
 	int we = errno;
 	fclose(f);
@@ -513,15 +550,19 @@ bool img_shrink_to(const char *path, int out, time_t taken, long long src_size) 
 	return ok;
 }
 
-// A JPEG that's small enough already (as a phone's browser makes it, with no EXIF), copied to out with ours after its start
+// One APP1 block, its marker and length first; false on a short write (out of room)
+static bool app1_out(int out, const uint8_t *b, size_t n) {
+	uint8_t h[4] = { 0xff, 0xe1, (uint8_t)((n + 2) >> 8), (uint8_t)(n + 2) };
+	return write(out, h, 4) == 4 && write(out, b, n) == (ssize_t)n;
+}
+
+// A JPEG that's small enough already (as a phone's browser makes it, with no EXIF), copied to out with ours (EXIF, then XMP) after its start
 bool jpeg_with_exif(int in, int out, time_t taken, long long src_size) {
-	uint8_t app1[160], seg[4];
-	size_t n = exif_build(app1, sizeof app1, taken, src_size);
+	struct markers mk;
+	uint8_t soi[2];
 	errno = 0;
-	if (!n || pread(in, seg, 2, 0) != 2 || seg[0] != 0xff || seg[1] != 0xd8) { errno = EINVAL; return false; }
-	seg[2] = 0xff; seg[3] = 0xe1;
-	uint8_t len[2] = { (uint8_t)((n + 2) >> 8), (uint8_t)(n + 2) };
-	if (write(out, seg, 2) != 2 || write(out, seg + 2, 2) != 2 || write(out, len, 2) != 2 || write(out, app1, n) != (ssize_t)n) { if (!errno) errno = ENOSPC; return false; } // (a short write: out of room)
+	if (!markers_build(&mk, taken, src_size) || pread(in, soi, 2, 0) != 2 || soi[0] != 0xff || soi[1] != 0xd8) { errno = EINVAL; return false; }
+	if (write(out, soi, 2) != 2 || !app1_out(out, mk.exif, mk.exif_n) || !app1_out(out, mk.xmp, mk.xmp_n)) { if (!errno) errno = ENOSPC; return false; } // (a short write: out of room)
 	char buf[65536];
 	off_t at = 2;
 	ssize_t r;

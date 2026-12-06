@@ -72,7 +72,7 @@ bool img_meta(const char *path, struct meta *m); // its date (EXIF's, when it ha
 bool img_meta_at(int dir, const char *name, struct meta *m);
 bool img_too_big(const char *path);
 bool img_size(const char *path, int *w, int *h); // (as shown, turned; false if it can't be read)     // bigger than the screen, as it shows
-bool img_shrink_to(const char *path, int out_fd, time_t taken, long long src_size); // fitted to the screen, as a JPEG with its date and where it came from in its EXIF
+bool img_shrink_to(const char *path, int out_fd, time_t taken, long long src_size); // fitted to the screen, as a JPEG with its date in its EXIF and the size of the photo it came from in its XMP
 bool jpeg_with_exif(int in_fd, int out_fd, time_t taken, long long src_size); // a JPEG small enough already, with that EXIF added
 bool jpeg_save(const char *path, const struct img *i, int quality);
 bool jpeg_load_plain(const char *path, struct img *out); // a thumbnail we saved
