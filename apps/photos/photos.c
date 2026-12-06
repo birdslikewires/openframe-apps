@@ -66,6 +66,7 @@ static double ease_io(double t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * 
 #define PHOTO_ROW (THUMB + GAP)
 #define BACK_X 16
 #define BACK_W 176
+#define HEAD_R (W - BACK_X) // the header's right edge: as far in as it is down
 #define BTN_H 48
 #define BTN_PAD 24
 #define BTN_MIN 160
@@ -591,8 +592,8 @@ static void draw_view(uint32_t *fb) {
 			char d[64];
 			date_text(lib.photos[grid[view_at]].date, d, sizeof d);
 			int dw = button_w("Delete");
-			button(fb, W - MARGIN - dw, HEAD_Y, "Delete", 2, T_DELETE, 0);
-			text_right(fb, F20, d, W - MARGIN - dw - 24, HEAD_Y + BTN_H / 2, C_TEXT);
+			button(fb, HEAD_R - dw, HEAD_Y, "Delete", 2, T_DELETE, 0);
+			text_right(fb, F20, d, HEAD_R - dw - 24, HEAD_Y + BTN_H / 2, C_TEXT);
 		}
 	}
 }
@@ -686,8 +687,8 @@ static void draw_albums(uint32_t *fb) {
 	}
 	// the header, over what's scrolled under it
 	fill(fb, 0, 0, W, CLIP_TOP, C_BG);
-	draw_header_title(fb, "Photos", MARGIN, 300);
-	int right = W - MARGIN;
+	draw_header_title(fb, "Photos", BACK_X, 300);
+	int right = HEAD_R;
 	if (!job_on) { // a phone or computer: an icon button
 		bool p = is_pressed(T_REMOTE, 0);
 		fill_round(fb, right - BTN_H, HEAD_Y, BTN_H, BTN_H, radius(BTN_H), p ? C_PRESSED_GREY : C_GREY, 255);
@@ -751,19 +752,19 @@ static void draw_album(uint32_t *fb) {
 		char t[32];
 		snprintf(t, sizeof t, n_chosen == 1 ? "1 chosen" : "%d chosen", n_chosen);
 		int dw = button_w("Delete"), aw = button_w("Choose all");
-		draw_header_title(fb, t, BACK_X + cw + 20, W - MARGIN - dw - aw - 40 - (BACK_X + cw + 20));
-		button(fb, W - MARGIN - dw - 20 - aw, HEAD_Y, "Choose all", 1, T_CHOOSE_ALL, 0);
-		if (n_chosen) button(fb, W - MARGIN - dw, HEAD_Y, "Delete", 2, T_DELETE, 0);
-		else fill_round(fb, W - MARGIN - dw, HEAD_Y, dw, BTN_H, radius(BTN_H), C_DANGER, 90), text(fb, F20, "Delete", W - MARGIN - dw + (dw - text_width(F20, "Delete")) / 2, HEAD_Y + BTN_H / 2, 0x8b97a3, 0, 0, H);
+		draw_header_title(fb, t, BACK_X + cw + 20, HEAD_R - dw - aw - 40 - (BACK_X + cw + 20));
+		button(fb, HEAD_R - dw - 20 - aw, HEAD_Y, "Choose all", 1, T_CHOOSE_ALL, 0);
+		if (n_chosen) button(fb, HEAD_R - dw, HEAD_Y, "Delete", 2, T_DELETE, 0);
+		else fill_round(fb, HEAD_R - dw, HEAD_Y, dw, BTN_H, radius(BTN_H), C_DANGER, 90), text(fb, F20, "Delete", HEAD_R - dw + (dw - text_width(F20, "Delete")) / 2, HEAD_Y + BTN_H / 2, 0x8b97a3, 0, 0, H);
 		return;
 	}
 	back_button(fb, "Photos");
 	char count[32];
 	snprintf(count, sizeof count, grid_n == 1 ? "1 photo" : "%d photos", grid_n);
 	int cw = text_width(F16, count), bw = grid_n ? button_w("Choose") : 0;
-	draw_header_title(fb, album_sel >= 0 ? lib.albums[album_sel].name : "All photos", BACK_X + BACK_W + 20, W - MARGIN - (BACK_X + BACK_W + 20) - cw - bw - 40);
-	text_right(fb, F16, count, W - MARGIN - (bw ? bw + 20 : 0), HEAD_Y + BTN_H / 2, C_DIM);
-	if (bw) button(fb, W - MARGIN - bw, HEAD_Y, "Choose", 1, T_CHOOSE, 0);
+	draw_header_title(fb, album_sel >= 0 ? lib.albums[album_sel].name : "All photos", BACK_X + BACK_W + 20, HEAD_R - (BACK_X + BACK_W + 20) - cw - bw - 40);
+	text_right(fb, F16, count, HEAD_R - (bw ? bw + 20 : 0), HEAD_Y + BTN_H / 2, C_DIM);
+	if (bw) button(fb, HEAD_R - bw, HEAD_Y, "Choose", 1, T_CHOOSE, 0);
 }
 
 /* ---- choosing a stick, importing, exporting ---- */
@@ -831,10 +832,10 @@ static void stick_header(uint32_t *fb, const char *verb, bool running) {
 	fill(fb, 0, 0, W, CLIP_TOP, C_BG);
 	char t[300];
 	snprintf(t, sizeof t, "%s %s", verb, stick_sel >= 0 ? sticks[stick_sel].name : "USB stick");
-	if (running) draw_header_title(fb, t, MARGIN, W - 2 * MARGIN);
+	if (running) draw_header_title(fb, t, BACK_X, HEAD_R - BACK_X);
 	else {
 		back_button(fb, "Photos");
-		draw_header_title(fb, t, BACK_X + BACK_W + 20, W - MARGIN - (BACK_X + BACK_W + 20));
+		draw_header_title(fb, t, BACK_X + BACK_W + 20, HEAD_R - (BACK_X + BACK_W + 20));
 	}
 }
 
@@ -924,7 +925,7 @@ static void remote_close(void) { web_pin_open(false); }
 
 static void draw_remote(uint32_t *fb) {
 	back_button(fb, "Photos");
-	draw_header_title(fb, "Phone or computer", BACK_X + BACK_W + 20, W - MARGIN - (BACK_X + BACK_W + 20));
+	draw_header_title(fb, "Phone or computer", BACK_X + BACK_W + 20, HEAD_R - (BACK_X + BACK_W + 20));
 	if (remote_failed) {
 		text_wrap(fb, F20, "We couldn't start the page for phones and computers. Please close Photos and open it again.", MARGIN, TOP + 30, W - 2 * MARGIN, 28, C_WARN, true);
 		return;
@@ -1217,7 +1218,7 @@ static void draw_rename(uint32_t *fb) {
 	back_button(fb, "Photos");
 	char t[300];
 	snprintf(t, sizeof t, "A new name for %s", rn_from);
-	draw_header_title(fb, t, BACK_X + BACK_W + 20, W - MARGIN - (BACK_X + BACK_W + 20));
+	draw_header_title(fb, t, BACK_X + BACK_W + 20, HEAD_R - (BACK_X + BACK_W + 20));
 	char why[200];
 	bool ok = rename_ok(why, sizeof why);
 	int fy = HEAD_Y + BTN_H + 16, sw = button_w("Save"), fw = W - 2 * MARGIN - sw - 12;
@@ -1307,7 +1308,7 @@ static void draw_slides(uint32_t *fb) {
 	sc_limit(s, y + off - TOP + 8, H - TOP);
 	fill(fb, 0, 0, W, CLIP_TOP, C_BG);
 	back_button(fb, "Photos");
-	draw_header_title(fb, "Slideshow", BACK_X + BACK_W + 20, W - MARGIN - (BACK_X + BACK_W + 20));
+	draw_header_title(fb, "Slideshow", BACK_X + BACK_W + 20, HEAD_R - (BACK_X + BACK_W + 20));
 }
 
 static void ss_choose(int k) { // All photos (-1), or an album on or off
