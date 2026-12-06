@@ -642,7 +642,7 @@ static void api_upload(struct conn *c, struct req *r) {
 	unlinkat(dir, part, 0);
 	unlinkat(dir, part2, 0);
 	int f = openat(dir, part, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0664);
-	if (f < 0) { close(dir); r->close = true; json(c, 500, "{}"); return; }
+	if (f < 0) { int e = errno; close(dir); r->close = true; json(c, e == ENOSPC || e == EDQUOT ? 507 : 500, e == ENOSPC || e == EDQUOT ? "{\"error\":\"full\"}" : "{}"); return; }
 	char *buf = malloc(1 << 16);
 	long long left = r->length - (long long)hn;
 	int err = 0;
@@ -663,20 +663,19 @@ static void api_upload(struct conn *c, struct req *r) {
 	const char *kept = part;
 	bool made_jpeg = false;
 	if (!err) {
-		char path[1024];
-		snprintf(path, sizeof path, "%s%s%s/%s", lib.root, album[0] ? "/" : "", album, part); // (for the decoder, which opens by name)
-		bool big = img_too_big(path);
-		if (big || (jpg && (taken || r->source[0]))) {
+		char path[128];
+		snprintf(path, sizeof path, "/proc/self/fd/%d/%s", dir, part); // (for the decoder, which opens by name: by the folder we have open, whatever it's called now)
+		int pw, ph;
+		bool readable = img_size(path, &pw, &ph), big = readable && (pw > KEEP_W || ph > KEEP_H);
+		if (!readable) err = EINVAL; // (not a picture we can read: not kept)
+		else if (big || (jpg && (taken || r->source[0]))) {
 			int g = openat(dir, part2, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0664);
 			if (g < 0) err = errno;
 			else {
 				if (big) {
 					struct meta m;
 					if (!taken && img_meta(path, &m) && m.from_exif) taken = m.date;
-					pthread_mutex_lock(&thumbing); // (one big decode at a time)
-					errno = 0;
-					if (!img_shrink_to(path, g, taken, source)) err = errno == ENOSPC || errno == EDQUOT ? errno : EINVAL;
-					pthread_mutex_unlock(&thumbing);
+					if (!img_shrink_to(path, g, taken, source)) err = errno ? errno : EINVAL; // (one big decode at a time: image.c sees to it)
 					made_jpeg = true;
 				} else if (!jpeg_with_exif(f, g, taken, source)) err = errno ? errno : EIO;
 				if (close(g) != 0 && !err) err = errno;
@@ -702,8 +701,7 @@ static void api_upload(struct conn *c, struct req *r) {
 	}
 	char final[300];
 	if (made_jpeg && png) snprintf(name, sizeof name, "%s.jpg", stem);
-	if (!err && !free_name_in(dir, name, final, sizeof final)) err = EEXIST;
-	if (!err && renameat(dir, kept, dir, final) != 0) err = errno;
+	if (!err && !rename_free(dir, kept, dir, name, final, sizeof final)) err = errno ? errno : EEXIST; // (never over a photo that's taken the name meanwhile)
 	if (err) {
 		unlinkat(dir, part, 0);
 		unlinkat(dir, part2, 0);
@@ -722,11 +720,13 @@ static void api_upload(struct conn *c, struct req *r) {
 	close(dir);
 }
 
-static void api_delete_album(struct conn *c, const char *album) {
-	int n, done = trash_album(album, &n);
+// An album's photos deleted (forever: for good, the owner having been asked, as there was no room to keep them); 507 if some couldn't be kept for lack of room
+static void api_delete_album(struct conn *c, const char *album, bool forever) {
+	int n = 0, done = forever ? delete_album_for_good(album) : trash_album(album, &n);
+	bool full = !forever && (errno == ENOSPC || errno == EDQUOT);
 	char s[64];
-	snprintf(s, sizeof s, "{\"deleted\":%d}", done);
-	json(c, done == n ? 200 : 500, s);
+	snprintf(s, sizeof s, full ? "{\"deleted\":%d,\"error\":\"full\"}" : "{\"deleted\":%d}", done);
+	json(c, full ? 507 : forever || done == n ? 200 : 500, s);
 }
 
 static void api_deleted(struct conn *c) {
@@ -842,7 +842,7 @@ static void handle(struct conn *c, struct req *r) {
 	bool get = !strcmp(r->method, "GET"), post = !strcmp(r->method, "POST");
 	if (get && !strcmp(r->path, "/")) {
 		respond(c, 200, "text/html; charset=utf-8", page_html, sizeof page_html - 1,
-			"Content-Security-Policy: default-src 'self'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'\r\n");
+			"Content-Security-Policy: default-src 'self'; img-src 'self' blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'\r\n");
 		return;
 	}
 	if (strncmp(r->path, "/api/", 5)) { r->close = r->length > 0; json(c, 404, "{}"); return; }
@@ -868,13 +868,19 @@ static void handle(struct conn *c, struct req *r) {
 		if (root >= 0) close(root);
 		json(c, ok ? 200 : 400, ok ? "{}" : "{\"error\":\"name\"}");
 	} else if (post && !strcmp(r->path, "/api/delete")) {
+		char forever[4];
 		qget(r->query, "album", a, sizeof a);
 		qget(r->query, "name", b, sizeof b);
-		json(c, trash_photo(a, b) ? 200 : 404, "{}");
+		qget(r->query, "forever", forever, sizeof forever);
+		if (forever[0] == '1' ? delete_for_good(a, b) : trash_photo(a, b)) json(c, 200, "{}");
+		else if (errno == ENOSPC || errno == EDQUOT) json(c, 507, "{\"error\":\"full\"}"); // (no room to keep it: the page asks to delete it for good)
+		else json(c, 404, "{}");
 	} else if (post && !strcmp(r->path, "/api/delete-album")) {
+		char forever[4];
 		qget(r->query, "album", a, sizeof a);
+		qget(r->query, "forever", forever, sizeof forever);
 		if (!a[0]) json(c, 400, "{}");
-		else api_delete_album(c, a);
+		else api_delete_album(c, a, forever[0] == '1');
 	} else if (post && !strcmp(r->path, "/api/rename")) {
 		qget(r->query, "album", a, sizeof a);
 		qget(r->query, "to", b, sizeof b);

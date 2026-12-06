@@ -70,7 +70,8 @@ bool img_load_fit(const char *path, int fw, int fh, struct img *out);
 bool img_load_square(const char *path, int n, struct img *out);
 bool img_meta(const char *path, struct meta *m); // its date (EXIF's, when it has one) and turn
 bool img_meta_at(int dir, const char *name, struct meta *m);
-bool img_too_big(const char *path);     // bigger than the screen, as it shows
+bool img_too_big(const char *path);
+bool img_size(const char *path, int *w, int *h); // (as shown, turned; false if it can't be read)     // bigger than the screen, as it shows
 bool img_shrink_to(const char *path, int out_fd, time_t taken, long long src_size); // fitted to the screen, as a JPEG with its date and where it came from in its EXIF
 bool jpeg_with_exif(int in_fd, int out_fd, time_t taken, long long src_size); // a JPEG small enough already, with that EXIF added
 bool jpeg_save(const char *path, const struct img *i, int quality);
@@ -126,9 +127,11 @@ int stick_sources(const char *path, const char *label, struct source **out); // 
 struct job {
 	volatile int done, total;   // files
 	volatile int copied;        // of done, copied (not there already)
+	volatile int unreadable;    // of done, left out: they couldn't be read (or weren't whole)
 	volatile int state;         // JOB_*
 	volatile int error;         // ERR_*
 	volatile bool finished;
+	bool noticed;               // (the main thread's) its finish seen to, once
 	char stick[256], path[512];
 	char only[256];             // one source or album, or "" for everything
 	bool only_loose;
@@ -152,8 +155,11 @@ int trash_list(struct trashed **out);
 void trash_purge(void);
 bool trash_restore(const char *id, char *name_out, size_t n);
 void trash_forget(const char *id);
-void library_adopt(const char *from, const char *lib_dir);
 int trash_album(const char *album, int *n);
+int delete_album_for_good(const char *album);
+bool delete_for_good(const char *album, const char *name);
+bool rename_free(int from, const char *name, int dir, const char *want, char *out, size_t n);
+void parts_sweep(void);
 bool album_rename(const char *from, const char *to);
 
 /* ---- the page for a phone or computer (web.c) ---- */

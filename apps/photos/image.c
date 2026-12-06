@@ -6,12 +6,14 @@
 // its EXIF says (phones store them as the sensor saw them), and scaled to fit, averaging.
 #define _GNU_SOURCE
 #include <ctype.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h> // (before jpeglib.h, which needs FILE)
 #include <jpeglib.h>
+#include <jerror.h> // (the warnings' codes: JWRN_JPEG_EOF)
 #include <png.h>
+#include <pthread.h>
 #include <setjmp.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -47,8 +49,10 @@ static uint32_t t32(struct tiff *t, size_t o) {
 
 static time_t exif_time(struct tiff *t, size_t entry) {
 	uint32_t count = t32(t, entry + 4), off = t32(t, entry + 8);
-	if (count < 19 || off + 19 > t->n) return 0;
-	const char *s = (const char *)t->b + off;
+	if (count < 19 || off > t->n || t->n - off < 19) return 0; // (compared so a huge offset can't wrap round)
+	char s[20]; // (copied, ended: the field needn't be)
+	memcpy(s, t->b + off, 19);
+	s[19] = 0;
 	struct tm tm = { 0 };
 	if (sscanf(s, "%4d:%2d:%2d %2d:%2d:%2d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday, &tm.tm_hour, &tm.tm_min, &tm.tm_sec) != 6) return 0;
 	if (tm.tm_year < 1900 || tm.tm_mon < 1 || tm.tm_mon > 12 || tm.tm_mday < 1) return 0; // ("0000:00:00 00:00:00": not set)
@@ -72,8 +76,12 @@ static void exif_parse(const uint8_t *b, size_t n, struct meta *m) {
 			if (pass == 0 && tag == 0x0112) { unsigned o = t16(&t, e + 8); if (o >= 1 && o <= 8) m->orient = (int)o; }
 			else if (pass == 0 && tag == 0x0131) { // Software: ours says the size of the photo it was made from
 				uint32_t count = t32(&t, e + 4), off = count <= 4 ? (uint32_t)(e + 8) : t32(&t, e + 8);
-				if (count > sizeof SOFTWARE && count < 80 && off + count <= t.n && !memcmp(t.b + off, SOFTWARE, sizeof SOFTWARE - 1))
-					m->src_size = strtoll((const char *)t.b + off + sizeof SOFTWARE - 1, NULL, 10);
+				if (count > sizeof SOFTWARE && count < 80 && off <= t.n && t.n - off >= count && !memcmp(t.b + off, SOFTWARE, sizeof SOFTWARE - 1)) {
+					char v[80]; // (copied, ended: the field needn't be)
+					memcpy(v, t.b + off, count);
+					v[count] = 0;
+					m->src_size = strtoll(v + sizeof SOFTWARE - 1, NULL, 10);
+				}
 			}
 			else if (pass == 0 && tag == 0x8769) sub = t32(&t, e + 8);
 			else if (pass == 0 && tag == 0x0132) dt0 = exif_time(&t, e);
@@ -180,9 +188,14 @@ static bool orient(struct img *i, int o) {
 
 /* ---- JPEG ---- */
 
-struct jerr { struct jpeg_error_mgr pub; jmp_buf jb; };
+struct jerr { struct jpeg_error_mgr pub; jmp_buf jb; bool cut; };
 static void jerr_exit(j_common_ptr c) { longjmp(((struct jerr *)c->err)->jb, 1); }
-static void jerr_quiet(j_common_ptr c, int level) {}
+// Warnings unsaid, but one that the data stopped short (a file cut off, or one that couldn't be read to its end: a stick pulled out) noted, as the rest is then made up grey
+static void jerr_quiet(j_common_ptr c, int level) {
+	if (level < 0 && (c->err->msg_code == JWRN_JPEG_EOF || c->err->msg_code == JWRN_HIT_MARKER)) ((struct jerr *)c->err)->cut = true;
+}
+#define MEM_SHOW (48L << 20)  // what libjpeg may use decoding one to show (a progressive JPEG keeps all of it: about 3 bytes a pixel)
+#define MEM_KEEP (96L << 20)  // and one to keep, one at a time (the app may use 192 MB in all)
 
 // Decoded at the smallest of its DCT's scales that's still at least minw x minh (sensor-wise); and its orientation
 static bool jpeg_load(const char *path, int minw, int minh, bool rotated_req, struct img *out, int *orientation, bool best) { // best: for keeping, not just showing
@@ -194,6 +207,7 @@ static bool jpeg_load(const char *path, int minw, int minh, bool rotated_req, st
 	c.err = jpeg_std_error(&e.pub);
 	e.pub.error_exit = jerr_exit;
 	e.pub.emit_message = jerr_quiet;
+	e.cut = false;
 	if (setjmp(e.jb)) {
 		jpeg_destroy_decompress(&c);
 		fclose(f);
@@ -201,10 +215,11 @@ static bool jpeg_load(const char *path, int minw, int minh, bool rotated_req, st
 		return false;
 	}
 	jpeg_create_decompress(&c);
+	c.mem->max_memory_to_use = best ? MEM_KEEP : MEM_SHOW; // (more than that: it fails, rather than the app being stopped for its memory)
 	jpeg_stdio_src(&c, f);
 	jpeg_save_markers(&c, JPEG_APP0 + 1, 0xffff);
 	jpeg_read_header(&c, TRUE);
-	if ((long long)c.image_width * c.image_height > MAX_PIXELS) longjmp(e.jb, 1);
+	if ((long long)c.image_width * c.image_height > MAX_PIXELS * 8) longjmp(e.jb, 1); // (a big phone's 200 MP is fine: it's decoded smaller, below)
 	struct meta m = { .orient = 1 };
 	for (jpeg_saved_marker_ptr mk = c.marker_list; mk; mk = mk->next)
 		if (mk->marker == JPEG_APP0 + 1) exif_parse(mk->data, mk->data_length, &m);
@@ -219,6 +234,8 @@ static bool jpeg_load(const char *path, int minw, int minh, bool rotated_req, st
 	c.out_color_space = JCS_EXT_BGRX; // (0xXXRRGGBB in memory, as the screen's)
 	c.dct_method = best ? JDCT_ISLOW : JDCT_IFAST;
 	c.do_fancy_upsampling = best;
+	jpeg_calc_output_dimensions(&c);
+	if ((long long)c.output_width * c.output_height > MAX_PIXELS) longjmp(e.jb, 1);
 	jpeg_start_decompress(&c);
 	int w = (int)c.output_width, h = (int)c.output_height;
 	px = malloc((size_t)w * h * 4);
@@ -228,6 +245,7 @@ static bool jpeg_load(const char *path, int minw, int minh, bool rotated_req, st
 		jpeg_read_scanlines(&c, &row, 1);
 	}
 	jpeg_finish_decompress(&c);
+	if (best && (e.cut || ferror(f))) longjmp(e.jb, 1); // (to keep: whole, or not at all)
 	jpeg_destroy_decompress(&c);
 	fclose(f);
 	*out = (struct img){ w, h, px };
@@ -443,18 +461,21 @@ static size_t exif_build(uint8_t *o, size_t cap, time_t taken, long long src_siz
 	const char *hdr = "Exif\0\0MM";
 	for (int k = 0; k < 8; k++) B(hdr[k]);
 	U16(42); U32(8);
-	// IFD0 at 8: two entries, then the next IFD (none), then Software's text
-	uint32_t sw_at = 8 + 2 + 2 * 12 + 4, exif_at = sw_at + (uint32_t)swpad;
-	U16(2);
+	// IFD0 at 8: Software, and (with a date) a pointer to the Exif IFD; then the next IFD (none), then Software's text
+	int ne = taken ? 2 : 1;
+	uint32_t sw_at = 8 + 2 + (uint32_t)ne * 12 + 4, exif_at = sw_at + (uint32_t)swpad;
+	U16(ne);
 	U16(0x0131); U16(2); U32(swn); U32(sw_at);
-	U16(0x8769); U16(4); U32(1); U32(exif_at);
+	if (taken) { U16(0x8769); U16(4); U32(1); U32(exif_at); }
 	U32(0);
 	for (size_t k = 0; k < swpad; k++) B(k < swn ? sw[k] : 0);
-	// the Exif IFD: DateTimeOriginal, or nothing
-	U16(taken ? 1 : 0);
-	if (taken) { U16(0x9003); U16(2); U32(20); U32(exif_at + 2 + 12 + 4); }
-	U32(0);
-	if (taken) for (int k = 0; k < 20; k++) B(dt[k]);
+	// the Exif IFD: DateTimeOriginal
+	if (taken) {
+		U16(1);
+		U16(0x9003); U16(2); U32(20); U32(exif_at + 2 + 12 + 4);
+		U32(0);
+		for (int k = 0; k < 20; k++) B(dt[k]);
+	}
 	#undef B
 	#undef U16
 	#undef U32
@@ -465,20 +486,30 @@ bool img_too_big(const char *path) {
 	int w, h;
 	return dims(path, &w, &h) && (w > KEEP_W || h > KEEP_H);
 }
+bool img_size(const char *path, int *w, int *h) { return dims(path, w, h); }
 
 // The picture at path, fitted to the screen and turned, as a JPEG to out (its own file: written from where it is)
+static pthread_mutex_t keeping = PTHREAD_MUTEX_INITIALIZER; // (one big decode at a time, imported or sent)
 bool img_shrink_to(const char *path, int out, time_t taken, long long src_size) {
 	struct img i;
-	if (!load_fit(path, KEEP_W, KEEP_H, &i, true)) return false;
+	pthread_mutex_lock(&keeping);
+	errno = 0;
+	bool loaded = load_fit(path, KEEP_W, KEEP_H, &i, true);
+	int le = errno;
+	pthread_mutex_unlock(&keeping);
+	if (!loaded) { errno = le == ENOMEM ? ENOMEM : EINVAL; return false; } // (EINVAL: not a picture it could read whole)
 	uint8_t app1[160];
 	size_t n = exif_build(app1, sizeof app1, taken, src_size);
 	int fd = dup(out);
 	FILE *f = fd >= 0 ? fdopen(fd, "wb") : NULL;
 	if (!f) { if (fd >= 0) close(fd); img_free(&i); return false; }
+	errno = 0;
 	bool ok = n && jpeg_write(f, &i, KEEP_QUALITY, app1, n);
 	if (fflush(f) != 0) ok = false;
+	int we = errno;
 	fclose(f);
 	img_free(&i);
+	if (!ok) errno = we ? we : EIO;
 	return ok;
 }
 
@@ -486,17 +517,19 @@ bool img_shrink_to(const char *path, int out, time_t taken, long long src_size) 
 bool jpeg_with_exif(int in, int out, time_t taken, long long src_size) {
 	uint8_t app1[160], seg[4];
 	size_t n = exif_build(app1, sizeof app1, taken, src_size);
-	if (!n || pread(in, seg, 2, 0) != 2 || seg[0] != 0xff || seg[1] != 0xd8) return false;
+	errno = 0;
+	if (!n || pread(in, seg, 2, 0) != 2 || seg[0] != 0xff || seg[1] != 0xd8) { errno = EINVAL; return false; }
 	seg[2] = 0xff; seg[3] = 0xe1;
 	uint8_t len[2] = { (uint8_t)((n + 2) >> 8), (uint8_t)(n + 2) };
-	if (write(out, seg, 2) != 2 || write(out, seg + 2, 2) != 2 || write(out, len, 2) != 2 || write(out, app1, n) != (ssize_t)n) return false;
+	if (write(out, seg, 2) != 2 || write(out, seg + 2, 2) != 2 || write(out, len, 2) != 2 || write(out, app1, n) != (ssize_t)n) { if (!errno) errno = ENOSPC; return false; } // (a short write: out of room)
 	char buf[65536];
 	off_t at = 2;
 	ssize_t r;
 	while ((r = pread(in, buf, sizeof buf, at)) > 0) {
-		if (write(out, buf, (size_t)r) != r) return false;
+		if (write(out, buf, (size_t)r) != r) { if (!errno) errno = ENOSPC; return false; }
 		at += r;
 	}
+	if (r < 0 && !errno) errno = EIO;
 	return r == 0;
 }
 

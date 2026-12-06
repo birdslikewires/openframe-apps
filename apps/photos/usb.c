@@ -245,7 +245,8 @@ static bool copy_into(int dir, const char *name, int in, const struct stat *src,
 		if (sync_it && fsync(out) != 0) { ok = false; e = errno; }
 	}
 	if (close(out) != 0 && ok) { ok = false; e = errno; }
-	if (ok && renameat(dir, part, dir, name) != 0) { ok = false; e = errno; }
+	char got[300];
+	if (ok && !rename_free(dir, part, dir, name, got, sizeof got)) { ok = false; e = errno; } // (never over a file that's taken the name meanwhile)
 	if (!ok) { unlinkat(dir, part, 0); errno = e; }
 	return ok;
 }
@@ -269,7 +270,8 @@ static bool shrink_into(int dir, const char *name, const char *src, const struct
 		if (fsync(out) != 0) { ok = false; e = errno; }
 	}
 	if (close(out) != 0 && ok) { ok = false; e = errno; }
-	if (ok && renameat(dir, part, dir, name) != 0) { ok = false; e = errno; }
+	char got[300];
+	if (ok && !rename_free(dir, part, dir, name, got, sizeof got)) { ok = false; e = errno; } // (never over a photo that's taken the name meanwhile)
 	if (!ok) { unlinkat(dir, part, 0); errno = e; }
 	return ok;
 }
@@ -323,7 +325,7 @@ static bool import_one(void *c, const char *rel, const char *album, const struct
 		else if (errno == ENOSPC || errno == EDQUOT) { j->error = ERR_FULL; close(dir); return false; }
 		else if (!still_mounted(j->path)) { j->error = ERR_GONE; close(dir); return false; }
 		else if (errno != EIO && errno != ENOENT && errno != EACCES) { j->error = ERR_WRITE; close(dir); return false; }
-		// (else one file that can't be read: left out, and the rest carry on)
+		else j->unreadable++; // (one file that can't be read, or isn't whole: left out, said so at the end, and the rest carry on)
 	}
 	close(dir);
 	j->done++;

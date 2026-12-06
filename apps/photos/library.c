@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Photos: the owner's photos, in a folder of their own in the OpenFrame's storage
-// (/media/internal/photos; what was in /media/internal before it, the old OpenPeak system's
-// photos among them, moved in the first time, by trash.c's library_adopt). An album is a folder
+// (/media/internal/photos; the old OpenPeak system's pictures are put there by openframe-linux's
+// media merge, and Photos itself moves nothing in). An album is a folder
 // there, one level down; photos in the folder itself are in no album, and every photo is in All
 // photos. Each is kept no bigger than the screen (usb.c and web.c see to it as they come in). Nothing here is stored anywhere but the folders: what's known about
 // each photo (its date) and its thumbnail are kept in the app's own folder only to save time,

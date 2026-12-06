@@ -107,7 +107,7 @@ static void choose_toggle(uint64_t k) {
 
 // A question over the screen, as the interface's one dialog asks it: deleting photos, an album's
 // sheet (held), and deleting an album
-enum { ASK_NONE, ASK_PHOTOS, ASK_SHEET, ASK_ALBUM };
+enum { ASK_NONE, ASK_PHOTOS, ASK_SHEET, ASK_ALBUM, ASK_FULL, ASK_FULL_ALBUM }; // (FULL: no room to keep them for 30 days, so for good?)
 static struct {
 	int kind;
 	uint64_t *keys; // ASK_PHOTOS: the photos
@@ -293,6 +293,8 @@ static void ssc_forget(const char *name) { // (an album that's gone, or chosen a
 	free(ssc.albums[i]);
 	ssc.albums[i] = ssc.albums[--ssc.n];
 }
+static void ssc_toggle(const char *name);
+static void ssc_add(const char *name) { if (ssc_find(name) < 0) ssc_toggle(name); } // (chosen, whatever was there before)
 static void ssc_toggle(const char *name) {
 	if (ssc_find(name) >= 0) ssc_forget(name);
 	else {
@@ -602,6 +604,7 @@ static void draw_view(uint32_t *fb) {
 /* ---- the albums ---- */
 
 static void album_open(int a) {
+	if (a < -1 || a >= lib.n_albums) return; // (a tap on what was there before a scan: nothing)
 	album_sel = a;
 	snprintf(album_name, sizeof album_name, "%s", a >= 0 ? lib.albums[a].name : "");
 	free(grid);
@@ -651,7 +654,9 @@ static void after_scan(void) {
 }
 
 static bool room_check(void);
+static void touch_forget(void);
 static void rescan(void) {
+	touch_forget(); // (what was where on the screen may not be now: a press or a hold under way does nothing)
 	thumb_want_clear();
 	lib_scan();
 	lib_watch_start();
@@ -860,8 +865,11 @@ static int draw_job_status(uint32_t *fb, int y, bool exporting) {
 			int lines = text_wrap(fb, F20, job_error_text(job.error, exporting), MARGIN, y + 14, W - 2 * MARGIN, 28, C_WARN, true);
 			return y + 14 + lines * 28 + 8;
 		}
-		int here = job.done - job.copied;
-		if (!job.copied && here) snprintf(s, sizeof s, "Every photo was there already, so there was nothing to copy.");
+		int here = job.done - job.copied - job.unreadable;
+		if (job.unreadable && !exporting) { // (said first: some weren't brought in)
+			if (job.copied) snprintf(s, sizeof s, "Imported %d photo%s, but %d couldn't be read, so %s left out.", job.copied, job.copied == 1 ? "" : "s", job.unreadable, job.unreadable == 1 ? "it was" : "they were");
+			else snprintf(s, sizeof s, job.unreadable == 1 ? "%d photo couldn't be read, so it was left out." : "%d photos couldn't be read, so they were left out.", job.unreadable);
+		} else if (!job.copied && here) snprintf(s, sizeof s, "Every photo was there already, so there was nothing to copy.");
 		else if (exporting && here) snprintf(s, sizeof s, "Exported %d photo%s, and %d %s there already. You can take the USB stick out now.", job.copied, job.copied == 1 ? "" : "s", here, here == 1 ? "was" : "were");
 		else if (exporting) snprintf(s, sizeof s, "Exported %d photo%s. You can take the USB stick out now.", job.copied, job.copied == 1 ? "" : "s");
 		else if (here) snprintf(s, sizeof s, "Imported %d photo%s. %d %s there already.", job.copied, job.copied == 1 ? "" : "s", here, here == 1 ? "was" : "were");
@@ -1009,14 +1017,16 @@ static void draw_remote(uint32_t *fb) {
 /* ---- deleting on the OpenFrame, and an album's sheet ---- */
 
 // The photos with these keys to .deleted (trash.c), then the library again; the viewer goes on to the next
-static void delete_now(uint64_t *keys, int n) {
+static void ask_full(uint64_t *keys, int n);
+static void delete_now(uint64_t *keys, int n, bool forever) {
 	uint64_t next = 0;
 	bool viewing = screen == S_VIEW;
 	if (viewing && view_at >= 0 && view_at < grid_n) {
 		if (view_at + 1 < grid_n) next = lib.photos[grid[view_at + 1]].key;
 		else if (view_at > 0) next = lib.photos[grid[view_at - 1]].key;
 	}
-	int done = 0;
+	int done = 0, n_full = 0;
+	uint64_t *full = malloc((size_t)n * sizeof *full); // (those there was no room to keep)
 	for (int k = 0; k < n; k++)
 		for (int i = 0; i < lib.n; i++) {
 			if (lib.photos[i].key != keys[k]) continue;
@@ -1024,15 +1034,18 @@ static void delete_now(uint64_t *keys, int n) {
 			const char *rel = lib.photos[i].rel, *slash = strchr(rel, '/');
 			snprintf(album, sizeof album, "%.*s", slash ? (int)(slash - rel) : 0, rel);
 			snprintf(name, sizeof name, "%s", slash ? slash + 1 : rel);
-			done += trash_photo(album, name);
+			if (forever ? delete_for_good(album, name) : trash_photo(album, name)) done++;
+			else if (!forever && full && (errno == ENOSPC || errno == EDQUOT)) full[n_full++] = keys[k];
 			break;
 		}
-	if (debug) fprintf(stderr, "photos: deleted %d of %d\n", done, n);
+	if (debug) fprintf(stderr, "photos: deleted %d of %d%s\n", done, n, forever ? " for good" : "");
 	choosing = false;
 	n_chosen = 0;
 	rescan();
 	if (viewing && next && album_sel != -2) // (after_scan closed the viewer, as the photo shown has gone: the next one instead)
 		for (int g = 0; g < grid_n; g++) if (lib.photos[grid[g]].key == next) { view_open(g); break; }
+	if (n_full) ask_full(full, n_full);
+	free(full);
 	redraw();
 }
 
@@ -1050,6 +1063,10 @@ static void ask_photos(uint64_t *keys, int n) {
 	ask.kind = ASK_PHOTOS;
 	pressed = -1;
 	redraw();
+}
+static void ask_full(uint64_t *keys, int n) {
+	ask_photos(keys, n);
+	ask.kind = ASK_FULL;
 }
 static void ask_album(int kind, int a) {
 	ask_close();
@@ -1079,6 +1096,11 @@ static void draw_ask(uint32_t *fb) {
 		snprintf(body, sizeof body, ask.n == 1 ? "1 photo" : "%d photos", ask.n);
 		b1 = "Delete"; r1 = 2; a1 = 3;
 		b2 = "Rename"; r2 = 0; a2 = 2;
+	} else if (ask.kind == ASK_FULL || ask.kind == ASK_FULL_ALBUM) {
+		snprintf(title, sizeof title, "Delete for good?");
+		if (ask.kind == ASK_FULL_ALBUM) snprintf(body, sizeof body, "There's no room on the OpenFrame to keep the rest of %s in Recently deleted, so it can't be restored later.", ask.album);
+		else snprintf(body, sizeof body, ask.n == 1 ? "There's no room on the OpenFrame to keep this photo in Recently deleted, so it can't be restored later." : "There's no room on the OpenFrame to keep these %d photos in Recently deleted, so they can't be restored later.", ask.n);
+		b1 = "Cancel"; b2 = "Delete for good"; a2 = 4;
 	} else {
 		snprintf(title, sizeof title, "Delete this album?");
 		snprintf(body, sizeof body, ask.n == 1 ? "%s and its photo can be restored for 30 days, from a phone or computer." : "%s and its %d photos can be restored for 30 days, from a phone or computer.", ask.album, ask.n);
@@ -1099,21 +1121,27 @@ static void draw_ask(uint32_t *fb) {
 static void rename_open(const char *album);
 static void ask_answer(int a) {
 	if (a == 0) { ask_close(); return; }
-	if (a == 1 && ask.kind == ASK_PHOTOS) {
+	if ((a == 1 && ask.kind == ASK_PHOTOS) || (a == 4 && ask.kind == ASK_FULL)) {
 		uint64_t *keys = ask.keys;
 		int n = ask.n;
+		bool forever = ask.kind == ASK_FULL;
 		ask.keys = NULL;
 		ask_close();
-		delete_now(keys, n);
+		delete_now(keys, n, forever);
 		free(keys);
-	} else if (a == 1 && ask.kind == ASK_ALBUM) {
+	} else if ((a == 1 && ask.kind == ASK_ALBUM) || (a == 4 && ask.kind == ASK_FULL_ALBUM)) {
 		char album[256];
 		snprintf(album, sizeof album, "%s", ask.album);
+		bool forever = ask.kind == ASK_FULL_ALBUM;
 		ask_close();
-		int n, done = trash_album(album, &n);
-		if (debug) fprintf(stderr, "photos: deleted the album, %d of %d\n", done, n);
-		if (ssc_find(album) >= 0) { ssc_forget(album); ssc_save(); }
+		int n = 0, done = forever ? delete_album_for_good(album) : trash_album(album, &n);
+		bool no_room = !forever && (errno == ENOSPC || errno == EDQUOT);
+		if (debug) fprintf(stderr, "photos: deleted the album%s, %d of %d\n", forever ? " for good" : "", done, n);
 		rescan();
+		int left = -1;
+		for (int k = 0; k < lib.n_albums; k++) if (!strcmp(lib.albums[k].name, album)) left = k;
+		if (no_room && left >= 0) ask_album(ASK_FULL_ALBUM, left); // (what's left of it, there being no room to keep it)
+		else if (ssc_find(album) >= 0) { ssc_forget(album); ssc_save(); }
 	} else if (a == 2) {
 		char album[256];
 		snprintf(album, sizeof album, "%s", ask.album);
@@ -1161,7 +1189,7 @@ static const struct kkey kb_rows[3][5][12] = {
 };
 #undef K
 
-static char rn_from[256], rn_text[NAME_MAX_LEN + 1], rn_msg[200];
+static char rn_from[256], rn_text[NAME_MAX_LEN + 1], rn_start[NAME_MAX_LEN + 1], rn_msg[200]; // (rn_start: what it began as, so Save waits for something typed)
 static enum { SHIFT_OFF, SHIFT_ONCE, SHIFT_LOCK } kb_shift;
 static bool kb_syms;
 static uint64_t kb_repeat_at; // backspace held: when it next rubs out
@@ -1169,6 +1197,12 @@ static uint64_t kb_repeat_at; // backspace held: when it next rubs out
 static void rename_open(const char *album) {
 	snprintf(rn_from, sizeof rn_from, "%s", album);
 	snprintf(rn_text, sizeof rn_text, "%.*s", NAME_MAX_LEN, album);
+	size_t cut = strlen(rn_text); // (a long name cut short: at the start of a character, not in one)
+	if (cut < strlen(album)) {
+		while (cut > 0 && ((unsigned char)album[cut] & 0xc0) == 0x80) cut--;
+		rn_text[cut] = 0;
+	}
+	snprintf(rn_start, sizeof rn_start, "%s", rn_text);
 	rn_msg[0] = 0;
 	kb_shift = SHIFT_OFF;
 	kb_syms = false;
@@ -1180,7 +1214,7 @@ static void rename_open(const char *album) {
 // What's typed will do: why not, in why (or "")
 static bool rename_ok(char *why, size_t n) {
 	why[0] = 0;
-	if (!rn_text[0] || !strcmp(rn_text, rn_from)) return false;
+	if (!rn_text[0] || !strcmp(rn_text, rn_from) || !strcmp(rn_text, rn_start)) return false; // (nothing typed yet: Save does nothing)
 	if (rn_text[0] == '.') { snprintf(why, n, "A name can't start with a dot."); return false; }
 	if (rn_text[0] == ' ' || rn_text[strlen(rn_text) - 1] == ' ') { snprintf(why, n, "A name can't start or end with a space."); return false; }
 	if (!strcmp(rn_text, "lost+found")) { snprintf(why, n, "Please choose another name."); return false; }
@@ -1200,7 +1234,7 @@ static void rename_save(void) {
 		return;
 	}
 	if (a >= 0) lib_album_renamed(a, rn_text);
-	if (ssc_find(rn_from) >= 0) { ssc_forget(rn_from); ssc_toggle(rn_text); ssc_save(); }
+	if (ssc_find(rn_from) >= 0) { ssc_forget(rn_from); ssc_add(rn_text); ssc_save(); }
 	web_renamed(rn_from, rn_text, false);
 	rescan();
 	screen = S_ALBUMS;
@@ -1285,7 +1319,7 @@ static void renamed_on_page(const char *from, const char *to) {
 	int a = -1;
 	for (int k = 0; k < lib.n_albums; k++) if (!strcmp(lib.albums[k].name, from)) a = k;
 	if (a >= 0) lib_album_renamed(a, to);
-	if (ssc_find(from) >= 0) { ssc_forget(from); ssc_toggle(to); ssc_save(); }
+	if (ssc_find(from) >= 0) { ssc_forget(from); ssc_add(to); ssc_save(); }
 	if (album_sel >= 0 && !strcmp(album_name, from)) snprintf(album_name, sizeof album_name, "%s", to);
 	if (ask.kind == ASK_SHEET || ask.kind == ASK_ALBUM) { if (!strcmp(ask.album, from)) ask_close(); }
 	if (screen == S_RENAME && !strcmp(rn_from, from)) { screen = S_ALBUMS; pressed = -1; }
@@ -1411,6 +1445,7 @@ static struct {
 	uint64_t hold_at; // held on an album till then: its sheet
 } touch;
 #define HOLD_MS 400 // (the interface's long press)
+static void touch_forget(void) { pressed = -1; touch.hold_at = 0; redraw(); } // (and drawn again, so the targets are where things are now)
 
 static void go(int s) { screen = s; pressed = -1; redraw(); }
 
@@ -1617,7 +1652,8 @@ static void pointer(const struct pointer_ev *e) {
 static void on_job_progress(void) {
 	if (!job_on) return;
 	redraw();
-	if (job.finished) {
+	if (job.finished && !job.noticed) { // (once: this runs on every wake, a thumbnail's included)
+		job.noticed = true;
 		if (job_kind == S_IMPORT && job.copied) rescan_at = now_ms();
 		sticks_update();
 	}
@@ -1652,11 +1688,12 @@ int main(int argc, char **argv) {
 		uint32_t *fb = wl_frame_begin();
 		if (fb) { memset(fb, 0, (size_t)W * H * 4); wl_frame_end(false); }
 	}
-	// the library: a folder of its own in the owner's (what was there before it, moved in the first time)
+	// the library: a folder of its own in the owner's (the old OpenPeak system's pictures are put there by openframe-linux's media merge; Photos moves nothing in)
 	char lib_dir[256];
 	snprintf(lib_dir, sizeof lib_dir, "%s/photos", root && root[0] ? root : "/media/internal");
-	library_adopt(root && root[0] ? root : "/media/internal", lib_dir);
+	mkdir(lib_dir, 0775);
 	lib_init(lib_dir, home_dir);
+	parts_sweep();
 	lib_scan();
 	lib_watch_start();
 	worker_start(wake_fd);

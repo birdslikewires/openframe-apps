@@ -5,6 +5,12 @@
 // library, the slideshow, export and a network share leave it out. An album whose last photo is
 // deleted goes too, and comes back with it.
 //
+// Its 30 days are counted from .when, written once the clock is known to be right (systemd's
+// timesync says so): the OpenFrame has no clock battery, so until then the time can be years out,
+// and a photo deleted then would be removed as soon as the clock was put right. One deleted before
+// the clock's right gets its .when (and its 30 days) when it is, and nothing's removed till then.
+// When there's no room for even that (the owner's folder full), deleting asks to delete for good.
+//
 // Used from the main thread and the page's threads alike: everything here is in the file system,
 // so they don't share memory, and renames keep each step whole.
 #define _GNU_SOURCE
@@ -23,6 +29,23 @@
 
 #define KEEP_DAYS 30
 static atomic_uint seq;
+
+// The clock's right: systemd-timesyncd has set it from the network since this start
+static bool clock_right(void) { return access("/run/systemd/timesync/synchronized", F_OK) == 0; }
+
+// name, in from, moved into dir as want or the first free "want (2)" ...; never over anything there (taken meanwhile: the next). The name it got in out.
+bool rename_free(int from, const char *name, int dir, const char *want, char *out, size_t n) {
+	for (int tries = 0; tries < 50; tries++) {
+		if (!free_name_in(dir, want, out, n)) return false;
+		if (renameat2(from, name, dir, out, RENAME_NOREPLACE) == 0) return true;
+		if (errno == EINVAL) { // (a file system that can't promise it: checked just before, as near as it can be)
+			if (faccessat(dir, out, F_OK, AT_SYMLINK_NOFOLLOW) == 0) continue;
+			return renameat(from, name, dir, out) == 0;
+		}
+		if (errno != EEXIST) return false;
+	}
+	return false;
+}
 
 // A name we'll use: not hidden, no slash or control character, and no longer than max bytes (255 a file system's most; a new album, from the page, 100)
 bool safe_name(const char *s, size_t max) {
@@ -60,25 +83,42 @@ static int deleted_dir(int root, bool make) {
 	return openat(root, ".deleted", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
 }
 
+// A photo (a picture file, nothing else) to .deleted. False with errno: ENOSPC or EDQUOT if there's no room to keep it there (ask to delete it for good)
 bool trash_photo(const char *album, const char *name) {
-	if ((album[0] && !safe_name(album, 255)) || !safe_name(name, 255)) return false;
+	if ((album[0] && !safe_name(album, 255)) || !safe_name(name, 255) || !is_photo_name(name)) { errno = EINVAL; return false; }
 	int root = root_open();
 	if (root < 0) return false;
 	int src = album_open_dir(root, album), del = deleted_dir(root, true);
 	bool ok = false;
-	if (src >= 0 && del >= 0) {
+	int e = 0;
+	struct stat st;
+	if (src < 0 || del < 0) e = errno;
+	else if (fstatat(src, name, &st, AT_SYMLINK_NOFOLLOW) != 0 || !S_ISREG(st.st_mode)) e = errno ? errno : EINVAL;
+	else {
 		char id[64];
 		snprintf(id, sizeof id, "%lld-%d-%u", (long long)time(NULL), (int)getpid(), atomic_fetch_add(&seq, 1));
-		if (mkdirat(del, id, 0775) == 0) {
+		if (mkdirat(del, id, 0775) != 0) e = errno;
+		else {
 			int b = openat(del, id, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-			if (b >= 0) {
+			if (b < 0) e = errno;
+			else {
 				int f = openat(b, ".album", O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0664);
-				if (f >= 0) {
+				if (f < 0) e = errno;
+				else {
+					errno = 0;
 					ok = write(f, album, strlen(album)) == (ssize_t)strlen(album);
-					close(f);
+					if (!ok) e = errno ? errno : ENOSPC;
+					if (close(f) != 0 && ok) { ok = false; e = errno; }
 				}
-				if (ok) ok = renameat(src, name, b, name) == 0;
-				if (!ok) unlinkat(b, ".album", 0);
+				if (ok && clock_right()) { // (when it was deleted, if the clock can say)
+					char w[24];
+					int n = snprintf(w, sizeof w, "%lld", (long long)time(NULL));
+					int g = openat(b, ".when", O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0664);
+					if (g < 0 || write(g, w, (size_t)n) != n) { ok = false; e = errno ? errno : ENOSPC; }
+					if (g >= 0) close(g);
+				}
+				if (ok && renameat2(src, name, b, name, RENAME_NOREPLACE) != 0) { ok = false; e = errno; }
+				if (!ok) { unlinkat(b, ".album", 0); unlinkat(b, ".when", 0); }
 				close(b);
 			}
 			if (!ok) unlinkat(del, id, AT_REMOVEDIR);
@@ -88,6 +128,23 @@ bool trash_photo(const char *album, const char *name) {
 	if (src >= 0) close(src);
 	if (del >= 0) close(del);
 	close(root);
+	if (!ok) errno = e ? e : EIO;
+	return ok;
+}
+
+// A photo deleted for good, when there's no room to keep it for 30 days (the owner's asked): a picture file only, and its album with it if it was the last
+bool delete_for_good(const char *album, const char *name) {
+	if ((album[0] && !safe_name(album, 255)) || !safe_name(name, 255) || !is_photo_name(name)) { errno = EINVAL; return false; }
+	int root = root_open();
+	if (root < 0) return false;
+	int src = album_open_dir(root, album);
+	struct stat st;
+	bool ok = src >= 0 && fstatat(src, name, &st, AT_SYMLINK_NOFOLLOW) == 0 && S_ISREG(st.st_mode) && unlinkat(src, name, 0) == 0;
+	int e = errno;
+	if (ok && album[0]) unlinkat(root, album, AT_REMOVEDIR);
+	if (src >= 0) close(src);
+	close(root);
+	errno = e;
 	return ok;
 }
 
@@ -98,7 +155,15 @@ static bool batch_read(int del, const char *id, struct trashed *t) {
 	bool ok = false;
 	memset(t, 0, sizeof *t);
 	snprintf(t->id, sizeof t->id, "%s", id);
-	t->when = (time_t)strtoll(id, NULL, 10);
+	t->when = 0; // (not known yet: the clock wasn't right when it was deleted)
+	char w[24];
+	int g = openat(b, ".when", O_RDONLY | O_CLOEXEC);
+	if (g >= 0) {
+		ssize_t k = read(g, w, sizeof w - 1);
+		w[k > 0 ? k : 0] = 0;
+		t->when = (time_t)strtoll(w, NULL, 10);
+		close(g);
+	}
 	int f = openat(b, ".album", O_RDONLY | O_CLOEXEC);
 	if (f >= 0) {
 		ssize_t n = read(f, t->album, sizeof t->album - 1);
@@ -166,18 +231,32 @@ int trash_list(struct trashed **out) {
 	int n = 0, cap = 0;
 	struct trashed *v = NULL;
 	time_t now = time(NULL);
+	bool right = clock_right(); // (nothing's dated or removed till it is)
 	if (d) {
 		struct dirent *de;
 		while ((de = readdir(d))) {
 			if (!safe_id(de->d_name)) continue;
-			if (now - (time_t)strtoll(de->d_name, NULL, 10) > KEEP_DAYS * 86400) { batch_remove(del, de->d_name); continue; }
 			if (n == cap) {
 				cap = cap ? cap * 2 : 32;
 				struct trashed *nv = realloc(v, (size_t)cap * sizeof *v);
 				if (!nv) break;
 				v = nv;
 			}
-			if (batch_read(del, de->d_name, &v[n])) n++;
+			if (!batch_read(del, de->d_name, &v[n])) continue;
+			if (!v[n].when && right) { // dated now, its 30 days from now
+				int b = openat(del, de->d_name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+				if (b >= 0) {
+					char w[24];
+					int k = snprintf(w, sizeof w, "%lld", (long long)now);
+					int g = openat(b, ".when", O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0664);
+					if (g >= 0 && write(g, w, (size_t)k) == k) v[n].when = now;
+					if (g >= 0) close(g);
+					close(b);
+				}
+			}
+			if (right && v[n].when && now - v[n].when > KEEP_DAYS * 86400) { batch_remove(del, de->d_name); continue; }
+			if (!v[n].when) v[n].when = now; // (shown with its 30 days still to come)
+			n++;
 		}
 		closedir(d);
 	}
@@ -205,7 +284,7 @@ bool trash_restore(const char *id, char *name_out, size_t n) {
 		if (t.album[0]) mkdirat(root, t.album, 0775);
 		int dst = album_open_dir(root, t.album), b = openat(del, id, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
 		char name[300];
-		if (dst >= 0 && b >= 0 && free_name_in(dst, t.name, name, sizeof name) && renameat(b, t.name, dst, name) == 0) {
+		if (dst >= 0 && b >= 0 && rename_free(b, t.name, dst, t.name, name, sizeof name)) {
 			ok = true;
 			if (name_out) snprintf(name_out, n, "%s", name);
 		}
@@ -239,64 +318,6 @@ void trash_forget(const char *id) {
 	close(del);
 }
 
-/* ---- the library's own folder, in the owner's ---- */
-
-// A folder that's photos more than anything else (hidden files aside)
-static bool mostly_photos(int base, const char *name) {
-	int fd = openat(base, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-	DIR *d = fd >= 0 ? fdopendir(fd) : NULL;
-	if (!d) { if (fd >= 0) close(fd); return false; }
-	int photos = 0, others = 0;
-	struct dirent *de;
-	while ((de = readdir(d))) {
-		struct stat st;
-		if (de->d_name[0] == '.' || fstatat(dirfd(d), de->d_name, &st, AT_SYMLINK_NOFOLLOW) || !S_ISREG(st.st_mode)) continue;
-		if (is_photo_name(de->d_name)) photos++;
-		else others++;
-	}
-	closedir(d);
-	return photos && photos >= others;
-}
-
-// The first time Photos runs with its own folder (lib_dir, in from): the folder made, and the
-// photos already in the owner's folder moved into it, loose ones and folders of them, with
-// what's been deleted. They were put there before Photos had a folder of its own, or came over
-// from the old OpenPeak system. Moved, not copied, so their paths in the library (and so their
-// thumbnails) stay the same. Anything else is left where it is.
-void library_adopt(const char *from, const char *lib_dir) {
-	const char *name = strrchr(lib_dir, '/');
-	int base = open(from, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-	if (!name || base < 0) { if (base >= 0) close(base); return; }
-	name++;
-	if (mkdirat(base, name, 0775) != 0) { close(base); return; } // (there already: done before)
-	int to = openat(base, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-	char **names = NULL;
-	int n = 0;
-	DIR *d = to >= 0 ? fdopendir(dup(base)) : NULL;
-	if (d) rewinddir(d); // (a dup shares where reading's got to)
-	if (d) {
-		struct dirent *de;
-		while ((de = readdir(d))) {
-			const char *e = de->d_name;
-			struct stat st;
-			if (!strcmp(e, name) || fstatat(base, e, &st, AT_SYMLINK_NOFOLLOW)) continue;
-			bool take = !strcmp(e, ".deleted") ? S_ISDIR(st.st_mode)
-				: e[0] == '.' || !strcmp(e, "lost+found") ? false
-				: S_ISREG(st.st_mode) ? is_photo_name(e)
-				: S_ISDIR(st.st_mode) && mostly_photos(base, e);
-			char **nv = take ? realloc(names, (size_t)(n + 1) * sizeof *nv) : NULL;
-			if (nv) { names = nv; if ((names[n] = strdup(e))) n++; }
-		}
-		closedir(d);
-	}
-	int moved = 0;
-	for (int i = 0; i < n; i++) { moved += renameat(base, names[i], to, names[i]) == 0; free(names[i]); }
-	free(names);
-	if (debug) fprintf(stderr, "photos: made %s, and moved %d of %d things into it\n", lib_dir, moved, n);
-	if (to >= 0) close(to);
-	close(base);
-}
-
 /* ---- albums: deleted whole, or renamed ---- */
 
 // Every photo in an album deleted (each restorable, as one deleted alone); the album goes with its last. How many there were in *n, and how many went.
@@ -326,10 +347,44 @@ int trash_album(const char *album, int *n) {
 		closedir(d);
 	}
 	close(dir);
-	int done = 0;
-	for (int i = 0; i < k; i++) { done += trash_photo(album, names[i]); free(names[i]); }
+	int done = 0, e = 0;
+	for (int i = 0; i < k; i++) {
+		if (trash_photo(album, names[i])) done++;
+		else if (errno == ENOSPC || errno == EDQUOT) e = errno;
+		free(names[i]);
+	}
 	free(names);
 	*n = k;
+	errno = e; // (ENOSPC or EDQUOT: some couldn't be kept for lack of room)
+	return done;
+}
+
+// Every photo in an album deleted for good (the owner's asked, there being no room to keep them): how many went
+int delete_album_for_good(const char *album) {
+	if (!album[0] || !safe_name(album, 255)) return 0;
+	int root = root_open();
+	if (root < 0) return 0;
+	int dir = album_open_dir(root, album);
+	close(root);
+	if (dir < 0) return 0;
+	char **names = NULL;
+	int k = 0, done = 0;
+	DIR *d = fdopendir(dup(dir));
+	if (d) rewinddir(d);
+	if (d) {
+		struct dirent *de;
+		while ((de = readdir(d))) {
+			if (de->d_name[0] == '.' || !is_photo_name(de->d_name)) continue;
+			char **nv = realloc(names, (size_t)(k + 1) * sizeof *nv);
+			if (!nv) break;
+			names = nv;
+			if ((names[k] = strdup(de->d_name))) k++;
+		}
+		closedir(d);
+	}
+	close(dir);
+	for (int i = 0; i < k; i++) { done += delete_for_good(album, names[i]); free(names[i]); }
+	free(names);
 	return done;
 }
 
@@ -339,9 +394,74 @@ bool album_rename(const char *from, const char *to) {
 	if (!safe_name(from, 255) || !safe_name(to, 100) || to[0] == ' ' || to[n - 1] == ' ') { errno = EINVAL; return false; }
 	int root = root_open();
 	if (root < 0) return false;
-	bool ok = renameat2(root, from, root, to, RENAME_NOREPLACE) == 0;
+	struct stat st;
+	bool ok = fstatat(root, from, &st, AT_SYMLINK_NOFOLLOW) == 0 && S_ISDIR(st.st_mode); // (an album: a folder, never a photo)
+	if (!ok && !errno) errno = ENOENT;
+	if (ok) ok = renameat2(root, from, root, to, RENAME_NOREPLACE) == 0;
 	int e = errno;
+	if (ok) { // what was deleted from it goes back to it under its new name
+		int del = deleted_dir(root, false);
+		DIR *d = del >= 0 ? fdopendir(dup(del)) : NULL;
+		if (d) rewinddir(d);
+		if (d) {
+			struct dirent *de;
+			while ((de = readdir(d))) {
+				if (!safe_id(de->d_name)) continue;
+				int b = openat(del, de->d_name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+				if (b < 0) continue;
+				char a[300];
+				int f = openat(b, ".album", O_RDONLY | O_CLOEXEC);
+				ssize_t k = f >= 0 ? read(f, a, sizeof a - 1) : -1;
+				if (f >= 0) close(f);
+				if (k >= 0) {
+					a[k] = 0;
+					if (!strcmp(a, from)) { // (written whole, then put in its place)
+						int g = openat(b, ".album.new", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0664);
+						bool w = g >= 0 && write(g, to, n) == (ssize_t)n;
+						if (g >= 0) close(g);
+						if (w) renameat(b, ".album.new", b, ".album");
+						else unlinkat(b, ".album.new", 0);
+					}
+				}
+				close(b);
+			}
+			closedir(d);
+		}
+		if (del >= 0) close(del);
+	}
 	close(root);
 	errno = e;
 	return ok;
+}
+
+// Left behind by a copy that didn't finish (Photos stopped, or the power cut, mid-way): hidden .part files ten minutes old or more, in the library's folders, removed
+static void parts_sweep_in(int dir, time_t now) {
+	DIR *a = fdopendir(dir);
+	if (!a) { close(dir); return; }
+	rewinddir(a); // (a dup shares where reading's got to)
+	struct dirent *e;
+	while ((e = readdir(a))) {
+		struct stat st;
+		if (e->d_name[0] != '.' || !strstr(e->d_name, ".part")) continue;
+		if (fstatat(dirfd(a), e->d_name, &st, AT_SYMLINK_NOFOLLOW) == 0 && S_ISREG(st.st_mode) && now - st.st_mtime > 600) unlinkat(dirfd(a), e->d_name, 0);
+	}
+	closedir(a);
+}
+void parts_sweep(void) {
+	int root = root_open();
+	if (root < 0) return;
+	time_t now = time(NULL);
+	DIR *d = fdopendir(dup(root));
+	if (d) {
+		rewinddir(d); // (a dup shares where reading's got to)
+		struct dirent *de;
+		while ((de = readdir(d)))
+			if (de->d_name[0] != '.' && de->d_type == DT_DIR) {
+				int dir = openat(root, de->d_name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+				if (dir >= 0) parts_sweep_in(dir, now);
+			}
+		closedir(d);
+	}
+	parts_sweep_in(dup(root), now);
+	close(root);
 }

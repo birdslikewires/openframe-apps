@@ -264,7 +264,10 @@ async function deleteChosen() {
 	const names = [...chosen];
 	if (!names.length) return;
 	if (!confirm("Delete " + count(names.length) + "? You can restore them from Recently deleted for 30 days.")) return;
-	for (const n of names) await api("/api/delete?album=" + enc(at) + "&name=" + enc(n), "POST");
+	const full = []; // (no room to keep them in Recently deleted)
+	for (const n of names) if ((await api("/api/delete?album=" + enc(at) + "&name=" + enc(n), "POST")).status === 507) full.push(n);
+	if (full.length && confirm("There's no room on your OpenFrame to keep " + (full.length === 1 ? "this photo" : "these " + full.length + " photos") + " in Recently deleted, so " + (full.length === 1 ? "it" : "they") + " couldn't be restored later. Delete " + (full.length === 1 ? "it" : "them") + " for good?"))
+		for (const n of full) await api("/api/delete?album=" + enc(at) + "&name=" + enc(n) + "&forever=1", "POST");
 	chosen.clear();
 	selecting = false;
 	await load();
@@ -283,7 +286,8 @@ async function renameAlbum() {
 
 async function deleteAlbum() {
 	if (!confirm("Delete the album " + at + " and its " + count(photos.length) + "? You can restore them from Recently deleted for 30 days.")) return;
-	await api("/api/delete-album?album=" + enc(at), "POST");
+	if ((await api("/api/delete-album?album=" + enc(at), "POST")).status === 507 && confirm("There's no room on your OpenFrame to keep the rest of " + at + " in Recently deleted, so it couldn't be restored later. Delete it for good?"))
+		await api("/api/delete-album?album=" + enc(at) + "&forever=1", "POST");
 	at = null;
 	await load();
 }
@@ -353,15 +357,19 @@ async function smaller(file) {
 		let w = img.naturalWidth, h = img.naturalHeight; // (turned as its EXIF says, as browsers show it)
 		if (w <= KEEP_W && h <= KEEP_H) return null;
 		const s = Math.min(KEEP_W / w, KEEP_H / h), tw = Math.max(1, Math.round(w * s)), th = Math.max(1, Math.round(h * s));
-		// halved a step at a time, then to its size, so it's smoothly averaged in any browser
+		// halved a step at a time, then to its size, so it's smoothly averaged in any browser; no canvas over 16 million pixels (iOS draws nothing in a bigger one), and each let go of when done with (iOS has little room for them)
+		const MAXPX = 16 * 1024 * 1024;
 		let src = img;
 		while (w / 2 >= tw * 1.5 && h / 2 >= th * 1.5) {
+			let nw = Math.round(w / 2), nh = Math.round(h / 2);
+			if (nw * nh > MAXPX) { const k = Math.sqrt(MAXPX / (nw * nh)); nw = Math.floor(nw * k); nh = Math.floor(nh * k); }
 			const c = document.createElement("canvas");
-			c.width = Math.round(w / 2); c.height = Math.round(h / 2);
+			c.width = nw; c.height = nh;
 			const g = c.getContext("2d");
 			g.imageSmoothingQuality = "high";
-			g.drawImage(src, 0, 0, c.width, c.height);
-			src = c; w = c.width; h = c.height;
+			g.drawImage(src, 0, 0, nw, nh);
+			if (src !== img) { src.width = 0; src.height = 0; }
+			src = c; w = nw; h = nh;
 		}
 		const c = document.createElement("canvas");
 		c.width = tw; c.height = th;
@@ -370,7 +378,10 @@ async function smaller(file) {
 		g.fillRect(0, 0, tw, th); // (a PNG's see-through parts on black, as the OpenFrame shows them)
 		g.imageSmoothingQuality = "high";
 		g.drawImage(src, 0, 0, tw, th);
-		return await new Promise(r => c.toBlob(r, "image/jpeg", 0.9));
+		if (src !== img) { src.width = 0; src.height = 0; }
+		const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.9));
+		c.width = 0; c.height = 0;
+		return blob;
 	} catch (e) {
 		return null;
 	} finally {
@@ -400,11 +411,11 @@ async function send(files) {
 	if (!files.length || sending || at === null || at === true) return;
 	sending = true;
 	render();
-	const album = at;
+	sendingTo = at; // (follows the album if it's renamed meanwhile: changes())
 	let ok = 0, there = 0, wrong = 0, problem = "";
 	for (let i = 0; i < files.length && !problem; i++) {
 		status("Sending " + (i + 1) + " of " + files.length + "...", i / files.length);
-		const r = await sendOne(files[i], album, f => status("Sending " + (i + 1) + " of " + files.length + "...", (i + f) / files.length));
+		const r = await sendOne(files[i], sendingTo, f => status("Sending " + (i + 1) + " of " + files.length + "...", (i + f) / files.length));
 		if (r.status === 200 && r.body.skipped) there++;
 		else if (r.status === 200) ok++;
 		else if (r.status === 415) wrong++;
@@ -415,7 +426,7 @@ async function send(files) {
 	sending = false;
 	let s = "Sent " + count(ok) + ".";
 	if (there) s += " " + (there === 1 ? "1 was" : there + " were") + " there already.";
-	if (wrong) s += " " + (wrong === 1 ? "1 wasn't a JPEG or PNG photo" : wrong + " weren't JPEG or PNG photos") + ", so " + (wrong === 1 ? "it wasn't" : "they weren't") + " sent.";
+	if (wrong) s += " " + (wrong === 1 ? "1 wasn't a JPEG or PNG photo we could read" : wrong + " weren't JPEG or PNG photos we could read") + ", so " + (wrong === 1 ? "it wasn't" : "they weren't") + " kept.";
 	status(problem ? problem + " " + s : s, problem ? 0 : 1);
 	if (problem) $("statustext").className = "warn"; else $("statustext").className = "";
 	// all sent: the bar goes after a moment, and the line with it unless it says something went wrong
@@ -435,7 +446,7 @@ document.addEventListener("drop", e => { document.body.classList.remove("drop");
 
 /* ---- changes made elsewhere (on the OpenFrame, or another phone or computer): asked about every few seconds while the page is in view ---- */
 
-let seenV = null, seenRename = 0, asking = false;
+let seenV = null, seenRename = 0, asking = false, sendingTo = null;
 async function changes() {
 	if (asking || document.hidden || $("app").classList.contains("hide")) return;
 	asking = true;
@@ -446,6 +457,7 @@ async function changes() {
 		const j = await r.json();
 		for (const x of j.renames.sort((a, b) => a.n - b.n)) { // (the album shown, renamed: follow it)
 			if (x.n > seenRename && seenV !== null && at === x.from) at = x.to;
+			if (x.n > seenRename && seenV !== null && sending && sendingTo === x.from) sendingTo = x.to;
 			seenRename = Math.max(seenRename, x.n);
 		}
 		showRoom(j.free, j.total); // (the room left follows what's changed anywhere, photos or not)
