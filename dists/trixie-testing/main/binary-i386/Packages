@@ -1,3 +1,32 @@
+Package: ofapp-hamclock
+Version: 4.34-26.12.4
+Architecture: i386
+Maintainer: OpenFrame Project <noreply@openbeak.net>
+Installed-Size: 2229
+Depends: libc6 (>= 2.38), libgcc-s1 (>= 4.2), libstdc++6 (>= 11), libx11-6
+Filename: pool/trixie-testing/ofapp-hamclock_4.34-26.12.4_i386.deb
+Size: 787480
+MD5sum: 84c0a5631e7f69201c3e04fde5017eb0
+SHA1: 1e74c735c4a1f4c1ad853df192e629aabb4fa180
+SHA256: b9021ac3b6513c3fe31b0862aebbada737174139cc58ba9ff7db9fb8d7a44001
+Section: misc
+Priority: optional
+Homepage: https://github.com/openhamclock/hamclock
+Description: Live world map, space weather, and DX dashboard for amateur radio operators.
+ HamClock displays what the sun and the ionosphere are doing to radio, with solar flux, sunspots, the K index and band conditions, and DX spots if you'd like them.
+ .
+ The first time it starts, HamClock asks a few questions to set itself up. Its keyboard types the upper character when you tap the top half of a key, and the lower one from the bottom half, so a USB keyboard makes this easier.
+ .
+ Alternatively, while it's running you can interact with HamClock in a browser on another computer. Visit your OpenFrame's network address with ":8081/live.html" on the end, such as "http://192.168.1.20:8081/live.html". Anyone on your network can do the same, and control it through its web API on port 8080, as logging programs do. To stop that, hold HamClock's tile on the home screen and turn off Allow remote control.
+X-Sprite-Allow: network
+X-Sprite-Author: Elwood Downey and the openhamclock contributors
+X-Sprite-Color: b8860b
+X-Sprite-Community: https://discord.gg/wb8ATjVn6M
+X-Sprite-Icon: radio-tower
+X-Sprite-Kind: app
+X-Sprite-Licence: MIT
+X-Sprite-Name: HamClock
+
 Package: ofapp-photos
 Version: 26.12.19
 Architecture: i386
