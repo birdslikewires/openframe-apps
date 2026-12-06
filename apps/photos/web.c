@@ -575,18 +575,26 @@ static time_t taken_time(const char *s) {
 	return timegm(&tm);
 }
 
-// There already: a photo called name (or its .jpg) of this size, or made smaller from one
+// There already: a photo called name (or its .jpg), or "name (2)" and on as rename_free gives them, of this size or made smaller from one
 static bool there_already(int dir, const char *name, long long size) {
 	char alt[300];
 	const char *dot = strrchr(name, '.');
 	snprintf(alt, sizeof alt, "%.*s.jpg", dot ? (int)(dot - name) : (int)strlen(name), name);
-	for (int k = 0; k < 2; k++) {
-		const char *n = k ? alt : name;
-		struct stat st;
-		struct meta m;
-		if (k && !strcmp(alt, name)) break;
-		if (fstatat(dir, n, &st, AT_SYMLINK_NOFOLLOW) != 0 || !S_ISREG(st.st_mode)) continue;
-		if (st.st_size == size || (img_meta_at(dir, n, &m) && m.src_size == size)) return true;
+	for (int a = 0; a < 2; a++) {
+		const char *want = a ? alt : name;
+		if (a && !strcmp(alt, name)) break;
+		const char *wd = strrchr(want, '.');
+		int stem = wd ? (int)(wd - want) : (int)strlen(want);
+		for (int k = 1; k < 10000; k++) { // (up to the first name that's free, as rename_free stops there)
+			char n[320];
+			if (k == 1) snprintf(n, sizeof n, "%s", want);
+			else snprintf(n, sizeof n, "%.*s (%d)%s", stem, want, k, wd ? wd : "");
+			struct stat st;
+			struct meta m;
+			if (fstatat(dir, n, &st, AT_SYMLINK_NOFOLLOW) != 0) break;
+			if (!S_ISREG(st.st_mode)) continue;
+			if (st.st_size == size || (img_meta_at(dir, n, &m) && m.src_size == size)) return true;
+		}
 	}
 	return false;
 }
@@ -770,11 +778,18 @@ static void api_changes(struct conn *c) {
 	free(b.p);
 }
 
+// Our cookie's value in a Cookie header, pt= as a whole name (not the end of another's, such as xpt=)
+static const char *cookie_pt(const char *h) {
+	for (const char *p = h; (p = strstr(p, "pt=")); p++)
+		if (p == h || p[-1] == ' ' || p[-1] == ';') return p + 3;
+	return NULL;
+}
+
 static bool authed(struct req *r, bool use) { // use: it counts as using the page (asking what's changed doesn't, so a page left open still lets go after half an hour)
-	const char *p = strstr(r->cookie, "pt=");
+	const char *p = cookie_pt(r->cookie);
 	if (!p) return false;
 	char tok[33];
-	snprintf(tok, sizeof tok, "%.32s", p + 3);
+	snprintf(tok, sizeof tok, "%.32s", p);
 	if (strlen(tok) != 32) return false;
 	bool ok = false;
 	pthread_mutex_lock(&mx);
@@ -829,10 +844,10 @@ static void api_login(struct conn *c, struct req *r) {
 }
 
 static void api_logout(struct conn *c, struct req *r) {
-	const char *p = strstr(r->cookie, "pt=");
+	const char *p = cookie_pt(r->cookie);
 	pthread_mutex_lock(&mx);
 	for (int i = 0; p && i < SESS_MAX; i++)
-		if (sess[i].tok[0] && !strncmp(sess[i].tok, p + 3, 32)) sess[i].tok[0] = 0;
+		if (sess[i].tok[0] && !strncmp(sess[i].tok, p, 32)) sess[i].tok[0] = 0;
 	pthread_mutex_unlock(&mx);
 	respond(c, 200, "application/json", "{}", 2, "Set-Cookie: pt=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict\r\n");
 	wake_main();

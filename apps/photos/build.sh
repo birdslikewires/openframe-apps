@@ -29,7 +29,7 @@ print("};")
 PY
 wayland-scanner client-header /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml xdg-shell-client-protocol.h
 wayland-scanner private-code /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml xdg-shell-protocol.c
-gcc -O2 -march=atom -Wall -Wextra -Werror -Wno-unused-parameter -std=gnu11 -I. -I"$RECIPE" -DSHAREDIR="\"$SHAREDIR\"" \
+gcc -O2 -march=atom -Wall -Wextra -Werror -Wno-unused-parameter -std=gnu11 -D_FILE_OFFSET_BITS=64 -D_TIME_BITS=64 -I. -I"$RECIPE" -DSHAREDIR="\"$SHAREDIR\"" \
 	"$RECIPE"/photos.c "$RECIPE"/wl.c "$RECIPE"/draw.c "$RECIPE"/image.c "$RECIPE"/library.c "$RECIPE"/usb.c "$RECIPE"/trash.c "$RECIPE"/web.c qrcodegen.c xdg-shell-protocol.c \
 	-o photos $(pkg-config --cflags --libs wayland-client libjpeg libpng freetype2) -lpthread -lm
 install -D -m 755 photos "$DESTDIR$APPDIR/photos"

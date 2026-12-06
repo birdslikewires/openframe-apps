@@ -411,6 +411,9 @@ static void saver_stop(void) {
 	redraw();
 }
 
+// While fading, the next frame's callback wakes us; this wait is only a backstop (a 0 spun the loop flat out till the frame came, a whole core with music playing)
+#define SS_STEP_MS 16
+
 // What the slideshow waits for: the ms till its next step, -1 for nothing but a decode
 static int ss_tick(void) {
 	if (!ss_n) return -1;
@@ -439,7 +442,7 @@ static int ss_tick(void) {
 	case 1:
 		if (t >= SS_FADE_IN_MS) { ss_phase = 2; ss_t0 = now; redraw(); }
 		else redraw();
-		return 0;
+		return SS_STEP_MS;
 	case 2:
 		if (!ss_b_asked && ss_n > 1) { full_want(ss_next_index()); ss_b_asked = true; }
 		if (ss_b_asked && !ss_have_b && full_take(ss_next_index(), &pic)) {
@@ -470,7 +473,7 @@ static int ss_tick(void) {
 			ss_t0 = now;
 		}
 		redraw();
-		return 0;
+		return SS_STEP_MS;
 	}
 	return -1;
 }
