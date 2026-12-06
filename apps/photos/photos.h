@@ -107,6 +107,7 @@ int worker_collect(bool *resorted);      // the worker's results taken in: true 
 bool thumb_failed(int i);                // its thumbnail couldn't be made (not a picture after all)
 void lib_set_background(bool on);        // every thumbnail made in the background (not as the screensaver)
 void thumbs_prune(void);                 // those of photos no longer there, removed
+void lib_album_renamed(int album, const char *to); // before it's scanned again: its photos' thumbnails and dates kept, under their new keys
 
 /* ---- usb.c: USB drives, importing and exporting ---- */
 struct stick { char name[256]; char path[512]; };
@@ -144,9 +145,8 @@ int trash_list(struct trashed **out);
 void trash_purge(void);
 bool trash_restore(const char *id, char *name_out, size_t n);
 void trash_forget(const char *id);
-bool delete_pin_get(char out[5]);
-bool delete_pin_set(const char *pin);
-void delete_pin_forget(void);
+int trash_album(const char *album, int *n);
+bool album_rename(const char *from, const char *to);
 
 /* ---- the page for a phone or computer (web.c) ---- */
 #define WEB_PORT 8088

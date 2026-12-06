@@ -2,11 +2,11 @@
 // Photos for the OpenFrame: the owner's photos, kept in the OpenFrame's own storage
 // (/media/internal), as albums by folder, with a thumbnail of each, shown full screen and
 // swiped through; brought in from a USB stick, and copied out to one; and, as the screensaver,
-// a slideshow, the photos crossfading one into the next, oldest first or shuffled.
+// a slideshow, the photos crossfading one into the next: the albums, order and time each photo
+// shows the owner's choice, on the app's Slideshow screen (kept in slideshow-choices.txt in its own folder).
 //
 //   photos                 the app
 //   photos --screensaver   the slideshow, as the screensaver (the interface starts it so: its manifest's screensaver.args)
-//   photos --shuffle       the slideshow in any order, not by date (its manifest's option.shuffle)
 //
 // Running as the app when the screensaver's due, it's told (SIGUSR1), shows the slideshow, and
 // goes back to where it was when it's told that's over (SIGUSR2). It looks and moves as the
@@ -41,7 +41,7 @@
 
 char home_dir[256];
 bool debug;
-static bool shuffle_on, started_as_saver;
+static bool started_as_saver;
 static int wake_fd = -1; // the worker's and the jobs' way of waking the loop
 
 uint64_t now_ms(void) {
@@ -74,7 +74,7 @@ static double ease_io(double t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * 
 
 /* ---- screens ---- */
 
-enum { S_ALBUMS, S_ALBUM, S_VIEW, S_PICK, S_IMPORT, S_EXPORT, S_REMOTE };
+enum { S_ALBUMS, S_ALBUM, S_VIEW, S_PICK, S_IMPORT, S_EXPORT, S_REMOTE, S_RENAME, S_SLIDES, N_SCREENS };
 static int screen = S_ALBUMS;
 static bool need_frame = true;
 
@@ -103,15 +103,15 @@ static void choose_toggle(uint64_t k) {
 	chosen[n_chosen++] = k;
 }
 
-// The PIN pad deleting asks for (stage 0), or chooses one with (1, then 2 to make sure)
+// A question over the screen, as the interface's one dialog asks it: deleting photos, an album's
+// sheet (held), and deleting an album
+enum { ASK_NONE, ASK_PHOTOS, ASK_SHEET, ASK_ALBUM };
 static struct {
-	bool on;
-	int stage, nd, wrong;
-	char d[5], first[5], msg[120];
-	uint64_t *keys;
-	int n;
-	uint64_t paused_till;
-} dlg;
+	int kind;
+	uint64_t *keys; // ASK_PHOTOS: the photos
+	int n;          // how many photos
+	char album[256];
+} ask;
 
 /* ---- scrolling, as the interface does it ---- */
 
@@ -119,7 +119,7 @@ struct scroller {
 	double pos, max;
 	struct { double from, to; uint64_t t0; int ms; bool on; } anim;
 };
-static struct scroller sc[7]; // one a screen
+static struct scroller sc[N_SCREENS]; // one a screen
 
 static double sc_pos(struct scroller *s) {
 	if (!s->anim.on) return s->pos;
@@ -143,7 +143,7 @@ static void sc_limit(struct scroller *s, double content_h, double view_h) {
 
 /* ---- what's touched: the targets the last frame drew ---- */
 
-enum { T_NONE, T_BACK, T_ALBUM, T_PHOTO, T_IMPORT, T_EXPORT, T_PICK, T_DO_ALL, T_DO_ONE, T_TOGGLE, T_REMOTE, T_DISCONNECT, T_CHOOSE, T_CHOOSE_ALL, T_CHOOSE_END, T_DELETE, T_KEY, T_SCRIM };
+enum { T_NONE, T_BACK, T_ALBUM, T_PHOTO, T_IMPORT, T_EXPORT, T_PICK, T_DO_ALL, T_DO_ONE, T_TOGGLE, T_REMOTE, T_DISCONNECT, T_CHOOSE, T_CHOOSE_ALL, T_CHOOSE_END, T_DELETE, T_SCRIM, T_ASK, T_KB, T_SAVE, T_SLIDES, T_ORDER, T_STEP, T_SS_PICK };
 struct target { int x, y, w, h, id, arg; };
 static struct target targets[256];
 static int n_targets;
@@ -169,9 +169,14 @@ static int button_w(const char *label) {
 	int w = text_width(F20, label) + 2 * BTN_PAD;
 	return w < BTN_MIN ? BTN_MIN : w;
 }
-// role: 0 main (accent), 1 other (grey), 2 deleting (red); returns its width
+// role: 0 main (accent), 1 other (grey), 2 deleting (red), 3 main but not yet (faded, and not touchable); returns its width
 static int button(uint32_t *fb, int x, int y, const char *label, int role, int id, int arg) {
 	int w = button_w(label);
+	if (role == 3) {
+		fill_round(fb, x, y, w, BTN_H, radius(BTN_H), C_ACCENT, 90);
+		text(fb, F20, label, x + (w - text_width(F20, label)) / 2, y + BTN_H / 2, C_DIM, 0, 0, H);
+		return w;
+	}
 	bool p = is_pressed(id, arg);
 	uint32_t c = role == 0 ? (p ? C_PRESSED_BTN : C_ACCENT) : role == 2 ? (p ? C_PRESSED_DANGER : C_DANGER) : (p ? C_PRESSED_GREY : C_GREY);
 	fill_round(fb, x, y, w, BTN_H, radius(BTN_H), c, 255);
@@ -241,8 +246,70 @@ static void sources_load(void) {
 
 #define SS_FIRST_MS 650  // black, then the first photo fades in, once the interface's own black has gone
 #define SS_FADE_IN_MS 1000
-#define SS_HOLD_MS 8000
 #define SS_CROSS_MS 1500
+
+// The owner's choices for it: which albums (none: All photos), in what order, and how long each photo shows
+enum { ORDER_OLDEST, ORDER_NEWEST, ORDER_SHUFFLE };
+static const int ss_steps[] = { 5, 10, 15, 20, 30, 60, 120, 300 }; // seconds
+static struct { int order, secs; char **albums; int n; } ssc = { ORDER_OLDEST, 10, NULL, 0 };
+
+static void ssc_path(char *p, size_t n) { snprintf(p, n, "%s/slideshow-choices.txt", home_dir); }
+static void ssc_load(void) {
+	char p[300], line[300];
+	ssc_path(p, sizeof p);
+	FILE *f = fopen(p, "re");
+	if (!f) return;
+	while (fgets(line, sizeof line, f)) {
+		line[strcspn(line, "\n")] = 0;
+		if (!strncmp(line, "order=", 6)) ssc.order = !strcmp(line + 6, "newest") ? ORDER_NEWEST : !strcmp(line + 6, "shuffle") ? ORDER_SHUFFLE : ORDER_OLDEST;
+		else if (!strncmp(line, "seconds=", 8)) {
+			int v = atoi(line + 8);
+			for (size_t i = 0; i < sizeof ss_steps / sizeof *ss_steps; i++) if (ss_steps[i] == v) ssc.secs = v;
+		} else if (!strncmp(line, "album=", 6) && line[6]) {
+			char **nv = realloc(ssc.albums, (size_t)(ssc.n + 1) * sizeof *nv);
+			if (!nv) break;
+			ssc.albums = nv;
+			if ((ssc.albums[ssc.n] = strdup(line + 6))) ssc.n++;
+		}
+	}
+	fclose(f);
+}
+static void ssc_save(void) {
+	char p[300], t[310];
+	ssc_path(p, sizeof p);
+	snprintf(t, sizeof t, "%s.new", p);
+	FILE *f = fopen(t, "we");
+	if (!f) return;
+	fprintf(f, "order=%s\nseconds=%d\n", ssc.order == ORDER_NEWEST ? "newest" : ssc.order == ORDER_SHUFFLE ? "shuffle" : "oldest", ssc.secs);
+	for (int i = 0; i < ssc.n; i++) fprintf(f, "album=%s\n", ssc.albums[i]);
+	if (fclose(f) == 0) rename(t, p);
+}
+static int ssc_find(const char *name) { for (int i = 0; i < ssc.n; i++) if (!strcmp(ssc.albums[i], name)) return i; return -1; }
+static void ssc_forget(const char *name) { // (an album that's gone, or chosen again)
+	int i = ssc_find(name);
+	if (i < 0) return;
+	free(ssc.albums[i]);
+	ssc.albums[i] = ssc.albums[--ssc.n];
+}
+static void ssc_toggle(const char *name) {
+	if (ssc_find(name) >= 0) ssc_forget(name);
+	else {
+		char **nv = realloc(ssc.albums, (size_t)(ssc.n + 1) * sizeof *nv);
+		if (!nv) return;
+		ssc.albums = nv;
+		if ((ssc.albums[ssc.n] = strdup(name))) ssc.n++;
+	}
+}
+// The albums chosen that are still there (none: All photos)
+static int ssc_chosen_here(void) {
+	int k = 0;
+	for (int a = 0; a < lib.n_albums; a++) k += ssc_find(lib.albums[a].name) >= 0;
+	return k;
+}
+static void secs_text(int v, char *o, size_t n) {
+	if (v < 60) snprintf(o, n, "%d seconds", v);
+	else snprintf(o, n, v == 60 ? "1 minute" : "%d minutes", v / 60);
+}
 
 static bool saver;               // showing the slideshow
 static int saver_was;            // the screen to go back to (told)
@@ -280,12 +347,33 @@ static uint64_t ss_load_place(void) {
 	return k;
 }
 
+// The photos it shows, in the order chosen (all of them, if no album chosen is still there)
+static int ss_collect(int **out) {
+	int *v = malloc((size_t)(lib.n ? lib.n : 1) * sizeof *v), n = 0;
+	bool *pick = calloc((size_t)(lib.n_albums ? lib.n_albums : 1), sizeof *pick);
+	if (!v || !pick) { free(v); free(pick); *out = NULL; return 0; }
+	bool all = !ssc_chosen_here();
+	for (int a = 0; a < lib.n_albums; a++) pick[a] = ssc_find(lib.albums[a].name) >= 0;
+	for (int j = 0; j < lib.n; j++) {
+		int d = ssc.order == ORDER_NEWEST ? lib.n - 1 - j : j, i = lib.by_date ? lib.by_date[d] : d;
+		if (all || (lib.photos[i].album >= 0 && pick[lib.photos[i].album])) v[n++] = i;
+	}
+	free(pick);
+	*out = v;
+	return n;
+}
+
+static void ss_shuffle(void) {
+	static bool seeded;
+	if (!seeded) { srand((unsigned)time(NULL) ^ (unsigned)getpid()); seeded = true; }
+	for (int i = ss_n - 1; i > 0; i--) { int j = rand() % (i + 1), t = ss_order[i]; ss_order[i] = ss_order[j]; ss_order[j] = t; }
+}
+
 static void ss_build(void) {
 	free(ss_order);
-	ss_n = lib_album_photos(-1, &ss_order);
-	if (shuffle_on) {
-		srand((unsigned)time(NULL) ^ (unsigned)getpid());
-		for (int i = ss_n - 1; i > 0; i--) { int j = rand() % (i + 1), t = ss_order[i]; ss_order[i] = ss_order[j]; ss_order[j] = t; }
+	ss_n = ss_collect(&ss_order);
+	if (ssc.order == ORDER_SHUFFLE) {
+		ss_shuffle();
 		ss_at = 0;
 	} else { // on from where it was last time, so it isn't the same few photos every evening
 		uint64_t k = ss_load_place();
@@ -360,7 +448,7 @@ static int ss_tick(void) {
 			img_free(&pic);
 			ss_have_b = true;
 		}
-		if (t < SS_HOLD_MS) return (int)(SS_HOLD_MS - t);
+		if (t < (uint64_t)ssc.secs * 1000) return (int)((uint64_t)ssc.secs * 1000 - t);
 		if (!ss_have_b) return ss_n > 1 ? -1 : -1;
 		ss_phase = 3;
 		ss_t0 = now;
@@ -550,7 +638,8 @@ static void after_scan(void) {
 	if (saver) { // the slideshow keeps going with the photos there now
 		uint64_t k = ss_n && ss_order ? lib.photos[ss_order[ss_at]].key : 0;
 		free(ss_order);
-		ss_n = lib_album_photos(-1, &ss_order);
+		ss_n = ss_collect(&ss_order);
+		if (ssc.order == ORDER_SHUFFLE) ss_shuffle();
 		ss_at = 0;
 		for (int i = 0; i < ss_n; i++) if (lib.photos[ss_order[i]].key == k) ss_at = i;
 		ss_b_asked = ss_have_b = false;
@@ -604,6 +693,7 @@ static void draw_albums(uint32_t *fb) {
 		icon(fb, ICON24, "monitor-smartphone", right - BTN_H + 12, HEAD_Y + BTN_H / 2, C_TEXT);
 		target(right - BTN_H, HEAD_Y, BTN_H, BTN_H, T_REMOTE, 0);
 		right -= BTN_H + 20;
+		if (lib.n) right -= button(fb, right - button_w("Slideshow"), HEAD_Y, "Slideshow", 1, T_SLIDES, 0) + 20;
 	}
 	if (n_sticks && !job_on) {
 		int we = lib.n ? button_w("Export") : 0, wi = button_w("Import");
@@ -869,7 +959,7 @@ static void draw_remote(uint32_t *fb) {
 	} else text_wrap(fb, F16, "Once it's connected, you can leave this screen. It stays connected until it's been left for half an hour.", MARGIN, y + 12, W - 2 * MARGIN, 22, C_DIM, true);
 }
 
-/* ---- deleting on the OpenFrame: with the owner's PIN ---- */
+/* ---- deleting on the OpenFrame, and an album's sheet ---- */
 
 // The photos with these keys to .deleted (trash.c), then the library again; the viewer goes on to the next
 static void delete_now(uint64_t *keys, int n) {
@@ -899,101 +989,324 @@ static void delete_now(uint64_t *keys, int n) {
 	redraw();
 }
 
-static void dlg_open(uint64_t *keys, int n) {
-	free(dlg.keys);
-	memset(&dlg, 0, sizeof dlg);
-	dlg.keys = malloc((size_t)n * sizeof *keys);
-	if (!dlg.keys) return;
-	memcpy(dlg.keys, keys, (size_t)n * sizeof *keys);
-	dlg.n = n;
-	char p[5];
-	dlg.stage = delete_pin_get(p) ? 0 : 1;
-	dlg.on = true;
+static void ask_close(void) {
+	free(ask.keys);
+	ask.keys = NULL;
+	ask.kind = ASK_NONE;
+	redraw();
+}
+static void ask_photos(uint64_t *keys, int n) {
+	ask_close();
+	if (!(ask.keys = malloc((size_t)n * sizeof *keys))) return;
+	memcpy(ask.keys, keys, (size_t)n * sizeof *keys);
+	ask.n = n;
+	ask.kind = ASK_PHOTOS;
 	pressed = -1;
 	redraw();
 }
-static void dlg_close(void) {
-	free(dlg.keys);
-	dlg.keys = NULL;
-	dlg.on = false;
+static void ask_album(int kind, int a) {
+	ask_close();
+	snprintf(ask.album, sizeof ask.album, "%s", lib.albums[a].name);
+	ask.n = lib.albums[a].count;
+	ask.kind = kind;
+	pressed = -1;
 	redraw();
 }
 
-static void dlg_key(int k) { // 0-9, 10 rub out, 11 cancel
-	if (k == 11) { dlg_close(); return; }
-	if (now_ms() < dlg.paused_till) return;
-	if (k == 10) { if (dlg.nd) dlg.d[--dlg.nd] = 0; redraw(); return; }
-	if (dlg.nd >= 4) return;
-	dlg.d[dlg.nd++] = (char)('0' + k);
-	dlg.d[dlg.nd] = 0;
-	redraw();
-	if (dlg.nd < 4) return;
-	char p[5];
-	if (dlg.stage == 0) {
-		if (delete_pin_get(p) && !strcmp(p, dlg.d)) { uint64_t *keys = dlg.keys; int n = dlg.n; dlg.keys = NULL; dlg_close(); delete_now(keys, n); free(keys); return; }
-		if (++dlg.wrong >= 5) { dlg.wrong = 0; dlg.paused_till = now_ms() + 30000; snprintf(dlg.msg, sizeof dlg.msg, "That was wrong a few times. Please wait half a minute."); }
-		else snprintf(dlg.msg, sizeof dlg.msg, "That's not the PIN. Please try again.");
-	} else if (dlg.stage == 1) {
-		memcpy(dlg.first, dlg.d, 5);
-		dlg.stage = 2;
-		dlg.msg[0] = 0;
-	} else if (!strcmp(dlg.first, dlg.d)) {
-		delete_pin_set(dlg.d);
-		uint64_t *keys = dlg.keys;
-		int n = dlg.n;
-		dlg.keys = NULL;
-		dlg_close();
+// The card (Sprite's dialog): its title, its text, and its buttons at the right, the main one last
+#define CARD_W 460
+#define CARD_PAD 24
+#define CARD_GAP 18
+static void draw_ask(uint32_t *fb) {
+	fill_round(fb, 0, 0, W, H, 0, 0x000000, 153);
+	target(0, 0, W, H, T_SCRIM, 0);
+	char title[300], body[400];
+	const char *b1 = NULL, *b2 = NULL; // b1 left of b2, the main one
+	int r1 = 1, r2 = 2, a1 = 0, a2 = 1; // their roles, and what they do (T_ASK's arg: 0 cancel, 1 delete, 2 rename, 3 delete the album, asked first)
+	if (ask.kind == ASK_PHOTOS) {
+		snprintf(title, sizeof title, ask.n == 1 ? "Delete this photo?" : "Delete these %d photos?", ask.n);
+		snprintf(body, sizeof body, "You can restore %s for 30 days, from a phone or computer.", ask.n == 1 ? "it" : "them");
+		b1 = "Cancel"; b2 = "Delete";
+	} else if (ask.kind == ASK_SHEET) {
+		snprintf(title, sizeof title, "%s", ask.album);
+		snprintf(body, sizeof body, ask.n == 1 ? "1 photo" : "%d photos", ask.n);
+		b1 = "Delete"; r1 = 2; a1 = 3;
+		b2 = "Rename"; r2 = 0; a2 = 2;
+	} else {
+		snprintf(title, sizeof title, "Delete this album?");
+		snprintf(body, sizeof body, ask.n == 1 ? "%s and its photo can be restored for 30 days, from a phone or computer." : "%s and its %d photos can be restored for 30 days, from a phone or computer.", ask.album, ask.n);
+		b1 = "Cancel"; b2 = "Delete";
+	}
+	int lines = text_wrap(fb, F20, body, 0, 0, CARD_W - 2 * CARD_PAD, 28, C_DIM, false);
+	int ch = CARD_PAD + 36 + CARD_GAP + lines * 28 + CARD_GAP + BTN_H + CARD_PAD;
+	int x0 = (W - CARD_W) / 2, y0 = (H - ch) / 2;
+	fill_round(fb, x0, y0, CARD_W, ch, 18, C_CARD, 255);
+	target(x0, y0, CARD_W, ch, T_NONE, 0); // (a tap on the card isn't one outside it)
+	text(fb, F28, title, x0 + CARD_PAD, y0 + CARD_PAD + 18, C_TEXT, CARD_W - 2 * CARD_PAD, 0, H);
+	text_wrap(fb, F20, body, x0 + CARD_PAD, y0 + CARD_PAD + 36 + CARD_GAP + 14, CARD_W - 2 * CARD_PAD, 28, C_DIM, true);
+	int by = y0 + ch - CARD_PAD - BTN_H, w2 = button_w(b2), w1 = button_w(b1);
+	button(fb, x0 + CARD_W - CARD_PAD - w2, by, b2, r2, T_ASK, a2);
+	button(fb, x0 + CARD_W - CARD_PAD - w2 - 12 - w1, by, b1, r1, T_ASK, a1);
+}
+
+static void rename_open(const char *album);
+static void ask_answer(int a) {
+	if (a == 0) { ask_close(); return; }
+	if (a == 1 && ask.kind == ASK_PHOTOS) {
+		uint64_t *keys = ask.keys;
+		int n = ask.n;
+		ask.keys = NULL;
+		ask_close();
 		delete_now(keys, n);
 		free(keys);
-		return;
-	} else {
-		dlg.stage = 1;
-		snprintf(dlg.msg, sizeof dlg.msg, "Those didn't match. Please choose a PIN again.");
+	} else if (a == 1 && ask.kind == ASK_ALBUM) {
+		char album[256];
+		snprintf(album, sizeof album, "%s", ask.album);
+		ask_close();
+		int n, done = trash_album(album, &n);
+		if (debug) fprintf(stderr, "photos: deleted the album, %d of %d\n", done, n);
+		if (ssc_find(album) >= 0) { ssc_forget(album); ssc_save(); }
+		rescan();
+	} else if (a == 2) {
+		char album[256];
+		snprintf(album, sizeof album, "%s", ask.album);
+		ask_close();
+		rename_open(album);
+	} else if (a == 3) { // from the sheet: asked first
+		ask.kind = ASK_ALBUM;
+		pressed = -1;
+		redraw();
 	}
-	dlg.nd = 0;
-	memset(dlg.d, 0, sizeof dlg.d);
 }
 
-#define PAD_W 360
-#define PAD_H 416
-#define KEY_W 96
-#define KEY_H 52
-static void draw_dialog(uint32_t *fb) {
-	fill_round(fb, 0, 0, W, H, 0, 0x000000, 170);
-	target(0, 0, W, H, T_SCRIM, 0);
-	int x0 = (W - PAD_W) / 2, y0 = (H - PAD_H) / 2;
-	fill_round(fb, x0, y0, PAD_W, PAD_H, 18, C_CARD, 255);
-	char t[80];
-	if (dlg.stage == 0) snprintf(t, sizeof t, dlg.n == 1 ? "Delete this photo?" : "Delete these %d photos?", dlg.n);
-	else snprintf(t, sizeof t, dlg.stage == 1 ? "Choose a PIN for deleting" : "Enter the new PIN again");
-	text(fb, F20, t, x0 + (PAD_W - text_width(F20, t)) / 2, y0 + 30, C_TEXT, PAD_W - 32, 0, H);
-	const char *sub = dlg.msg[0] ? dlg.msg
-		: dlg.stage == 0 ? (dlg.n == 1 ? "Enter the PIN. You can restore it for 30 days, from a phone or computer." : "Enter the PIN. You can restore them for 30 days, from a phone or computer.")
-		: dlg.stage == 1 ? "We'll ask for it before photos are deleted here."
-		: "";
-	text_wrap_centred(fb, F14, sub, x0 + 24, y0 + 60, PAD_W - 48, 20, dlg.msg[0] ? C_WARN : C_DIM);
-	for (int i = 0; i < 4; i++) { // the digits so far
-		int cx = x0 + PAD_W / 2 - 66 + i * 44;
-		fill_round(fb, cx - 2, y0 + 112, 20, 20, 10, i < dlg.nd ? C_TEXT : 0x3a4a5a, 255);
+/* ---- renaming an album: a field, and a keyboard (the interface's, drawn here) ---- */
+
+#define KB_KEY_H 48
+#define KB_GAP 6
+#define KB_H (5 * KB_KEY_H + 6 * KB_GAP)
+#define KB_Y (H - 35 - KB_H) // (above the strip at the bottom, which is the home pill's)
+#define NAME_MAX_LEN 100
+enum { K_SHIFT = 1, K_BACK, K_LAYER }; // special keys, as their "text"
+struct kkey { const char *s; int u; }; // a key and its width in half keys; s NULL: a gap
+#define K(c) { c, 2 }
+static const struct kkey kb_rows[3][5][12] = {
+	{ // letters
+		{ K("1"), K("2"), K("3"), K("4"), K("5"), K("6"), K("7"), K("8"), K("9"), K("0") },
+		{ K("q"), K("w"), K("e"), K("r"), K("t"), K("y"), K("u"), K("i"), K("o"), K("p") },
+		{ { NULL, 1 }, K("a"), K("s"), K("d"), K("f"), K("g"), K("h"), K("j"), K("k"), K("l"), { NULL, 1 } },
+		{ { "\1", 3 }, K("z"), K("x"), K("c"), K("v"), K("b"), K("n"), K("m"), { "\2", 3 } },
+		{ { "\3", 4 }, K(","), { " ", 10 }, K("."), K("-") },
+	},
+	{ // capitals
+		{ K("1"), K("2"), K("3"), K("4"), K("5"), K("6"), K("7"), K("8"), K("9"), K("0") },
+		{ K("Q"), K("W"), K("E"), K("R"), K("T"), K("Y"), K("U"), K("I"), K("O"), K("P") },
+		{ { NULL, 1 }, K("A"), K("S"), K("D"), K("F"), K("G"), K("H"), K("J"), K("K"), K("L"), { NULL, 1 } },
+		{ { "\1", 3 }, K("Z"), K("X"), K("C"), K("V"), K("B"), K("N"), K("M"), { "\2", 3 } },
+		{ { "\3", 4 }, K(","), { " ", 10 }, K("."), K("-") },
+	},
+	{ // the rest (no slash: a name can't have one)
+		{ K("1"), K("2"), K("3"), K("4"), K("5"), K("6"), K("7"), K("8"), K("9"), K("0") },
+		{ K("!"), K("@"), K("#"), K("$"), K("%"), K("^"), K("&"), K("*"), K("("), K(")") },
+		{ K("-"), K("_"), K("="), K("+"), K("["), K("]"), K("{"), K("}"), K("\\"), K("|") },
+		{ K("`"), K("~"), K(";"), K(":"), K("'"), K("\""), K("<"), K(">"), { "\2", 4 } },
+		{ { "\3", 4 }, K("?"), { " ", 10 }, K("."), K(",") },
+	},
+};
+#undef K
+
+static char rn_from[256], rn_text[NAME_MAX_LEN + 1], rn_msg[200];
+static enum { SHIFT_OFF, SHIFT_ONCE, SHIFT_LOCK } kb_shift;
+static bool kb_syms;
+static uint64_t kb_repeat_at; // backspace held: when it next rubs out
+
+static void rename_open(const char *album) {
+	snprintf(rn_from, sizeof rn_from, "%s", album);
+	snprintf(rn_text, sizeof rn_text, "%.*s", NAME_MAX_LEN, album);
+	rn_msg[0] = 0;
+	kb_shift = SHIFT_OFF;
+	kb_syms = false;
+	screen = S_RENAME;
+	pressed = -1;
+	redraw();
+}
+
+// What's typed will do: why not, in why (or "")
+static bool rename_ok(char *why, size_t n) {
+	why[0] = 0;
+	if (!rn_text[0] || !strcmp(rn_text, rn_from)) return false;
+	if (rn_text[0] == '.') { snprintf(why, n, "A name can't start with a dot."); return false; }
+	if (rn_text[0] == ' ' || rn_text[strlen(rn_text) - 1] == ' ') { snprintf(why, n, "A name can't start or end with a space."); return false; }
+	if (!strcmp(rn_text, "lost+found")) { snprintf(why, n, "Please choose another name."); return false; }
+	for (int a = 0; a < lib.n_albums; a++)
+		if (!strcmp(lib.albums[a].name, rn_text)) { snprintf(why, n, "There's already an album called %s.", rn_text); return false; }
+	return safe_name(rn_text, NAME_MAX_LEN);
+}
+
+static void rename_save(void) {
+	char why[200];
+	if (!rename_ok(why, sizeof why)) return;
+	int a = -1;
+	for (int k = 0; k < lib.n_albums; k++) if (!strcmp(lib.albums[k].name, rn_from)) a = k;
+	if (!album_rename(rn_from, rn_text)) {
+		snprintf(rn_msg, sizeof rn_msg, errno == EEXIST ? "There's already a folder called %s on the OpenFrame." : "We couldn't rename the album. Please try again.", rn_text);
+		redraw();
+		return;
 	}
-	bool paused = now_ms() < dlg.paused_till;
-	for (int r = 0; r < 4; r++)
-		for (int c = 0; c < 3; c++) {
-			int k = r < 3 ? r * 3 + c + 1 : c == 0 ? 11 : c == 1 ? 0 : 10;
-			int kx = x0 + (PAD_W - 3 * KEY_W - 20) / 2 + c * (KEY_W + 10), ky = y0 + 152 + r * (KEY_H + 10);
-			bool p = is_pressed(T_KEY, k);
-			if (k != 11) fill_round(fb, kx, ky, KEY_W, KEY_H, radius(KEY_H), p ? C_PRESSED_GREY : C_GREY, paused && k != 10 ? 110 : 255);
-			else if (p) fill_round(fb, kx, ky, KEY_W, KEY_H, radius(KEY_H), C_PRESSED_GREY, 255);
-			if (k == 10) icon(fb, ICON24, "delete", kx + KEY_W / 2 - 12, ky + KEY_H / 2, C_TEXT);
-			else {
-				char l[8];
-				snprintf(l, sizeof l, k == 11 ? "Cancel" : "%d", k);
-				int f = k == 11 ? F20 : F28;
-				text(fb, f, l, kx + (KEY_W - text_width(f, l)) / 2, ky + KEY_H / 2, C_TEXT, 0, 0, H);
-			}
-			target(kx, ky, KEY_W, KEY_H, T_KEY, k);
+	if (a >= 0) lib_album_renamed(a, rn_text);
+	if (ssc_find(rn_from) >= 0) { ssc_forget(rn_from); ssc_toggle(rn_text); ssc_save(); }
+	rescan();
+	screen = S_ALBUMS;
+	pressed = -1;
+	redraw();
+}
+
+static void kb_press(const char *k) {
+	size_t n = strlen(rn_text);
+	rn_msg[0] = 0;
+	if (k[0] == K_BACK) {
+		while (n && ((unsigned char)rn_text[n - 1] & 0xc0) == 0x80) n--; // (a whole character)
+		if (n) n--;
+		rn_text[n] = 0;
+	} else if (k[0] == K_SHIFT) {
+		kb_shift = kb_shift == SHIFT_OFF ? SHIFT_ONCE : kb_shift == SHIFT_ONCE ? SHIFT_LOCK : SHIFT_OFF;
+	} else if (k[0] == K_LAYER) {
+		kb_syms = !kb_syms;
+		kb_shift = SHIFT_OFF;
+	} else if (n + strlen(k) <= NAME_MAX_LEN) {
+		strcat(rn_text, k);
+		if (kb_shift == SHIFT_ONCE) kb_shift = SHIFT_OFF;
+	}
+	redraw();
+}
+
+// The keyboard's keys, as drawn: where each is, for the touch
+static const struct kkey *kb_key(int r, int i) {
+	const struct kkey *row = kb_rows[kb_syms ? 2 : kb_shift ? 1 : 0][r];
+	return row[i].u ? &row[i] : NULL;
+}
+
+static void draw_keyboard(uint32_t *fb) {
+	fill(fb, 0, KB_Y, W, H - KB_Y, 0x050709);
+	for (int r = 0; r < 5; r++) {
+		int nk = 0, units = 0;
+		for (const struct kkey *k; (k = kb_key(r, nk)); nk++) units += k->u;
+		double unit = (double)(W - 2 * KB_GAP - (nk - 1) * KB_GAP) / units;
+		double x = KB_GAP;
+		int y = KB_Y + KB_GAP + r * (KB_KEY_H + KB_GAP);
+		for (int i = 0; i < nk; i++) {
+			const struct kkey *k = kb_key(r, i);
+			int kx = (int)(x + 0.5), kw = (int)(x + k->u * unit + 0.5) - kx;
+			x += k->u * unit + KB_GAP;
+			if (!k->s) continue;
+			int arg = r * 16 + i;
+			bool on = k->s[0] == K_SHIFT && kb_shift != SHIFT_OFF, p = is_pressed(T_KB, arg);
+			fill_round(fb, kx, y, kw, KB_KEY_H, radius(KB_KEY_H), p ? (on ? C_PRESSED_BTN : C_PRESSED_GREY) : on ? C_ACCENT : C_GREY, 255);
+			int cy = y + KB_KEY_H / 2;
+			if (k->s[0] == K_SHIFT) icon(fb, ICON24, kb_shift == SHIFT_LOCK ? "arrow-big-up-dash" : "arrow-big-up", kx + kw / 2 - 12, cy, C_TEXT);
+			else if (k->s[0] == K_BACK) icon(fb, ICON24, "delete", kx + kw / 2 - 12, cy, C_TEXT);
+			else if (k->s[0] == K_LAYER) text(fb, F20, kb_syms ? "abc" : "#+=", kx + (kw - text_width(F20, kb_syms ? "abc" : "#+=")) / 2, cy, C_TEXT, 0, 0, H);
+			else if (k->s[0] != ' ') text(fb, F20, k->s, kx + (kw - text_width(F20, k->s)) / 2, cy, C_TEXT, 0, 0, H);
+			target(kx - KB_GAP / 2, y - KB_GAP / 2, kw + KB_GAP, KB_KEY_H + KB_GAP, T_KB, arg);
 		}
-	if (paused) redraw(); // (till the pause is over: kept up to date; cheap, as nothing else moves)
+	}
+}
+
+static void draw_rename(uint32_t *fb) {
+	back_button(fb, "Photos");
+	char t[300];
+	snprintf(t, sizeof t, "A new name for %s", rn_from);
+	draw_header_title(fb, t, BACK_X + BACK_W + 20, W - MARGIN - (BACK_X + BACK_W + 20));
+	char why[200];
+	bool ok = rename_ok(why, sizeof why);
+	int fy = HEAD_Y + BTN_H + 16, sw = button_w("Save"), fw = W - 2 * MARGIN - sw - 12;
+	button(fb, W - MARGIN - sw, fy, "Save", ok ? 0 : 3, T_SAVE, 0);
+	fill_round(fb, MARGIN, fy, fw, BTN_H, radius(BTN_H), C_ACCENT, 255);
+	fill_round(fb, MARGIN + 2, fy + 2, fw - 4, BTN_H - 4, radius(BTN_H) - 2, C_CARD, 255);
+	const char *shown = rn_text; // (the end of it, if it's longer than the field)
+	int room = fw - 28 - 6;
+	while (*shown && text_width(F20, shown) > room) { shown++; while (((unsigned char)*shown & 0xc0) == 0x80) shown++; }
+	int tw = text(fb, F20, shown, MARGIN + 14, fy + BTN_H / 2, C_TEXT, 0, 0, H);
+	fill(fb, MARGIN + 14 + tw + 2, fy + 12, 2, BTN_H - 24, C_ACCENT);
+	const char *hint = rn_msg[0] ? rn_msg : why[0] ? why : "Up to 100 characters. The album's photos stay as they are.";
+	text(fb, F14, hint, MARGIN + 2, fy + BTN_H + 16, rn_msg[0] || why[0] ? C_WARN : C_DIM, W - 2 * MARGIN, 0, H);
+	draw_keyboard(fb);
+}
+
+/* ---- the slideshow's choices ---- */
+
+static void draw_slides(uint32_t *fb) {
+	struct scroller *s = &sc[S_SLIDES];
+	int off = (int)sc_pos(s), y = TOP - off;
+	int lines = text_wrap(fb, F16, "When Photos is the screensaver, chosen in Settings under Display, this is what it shows.", MARGIN, y + 10, W - 2 * MARGIN, 22, C_DIM, y + 10 > CLIP_TOP);
+	y += 10 + lines * 22 + 16;
+	// the order: three buttons, the one chosen in the accent
+	if (y + ROW_H > CLIP_TOP) {
+		text(fb, F20, "Order", MARGIN, y + ROW_H / 2, C_TEXT, 0, CLIP_TOP, H);
+		static const char *const names[] = { "Oldest first", "Newest first", "Shuffled" };
+		int x = W - MARGIN;
+		for (int k = 2; k >= 0; k--) {
+			x -= button_w(names[k]);
+			button(fb, x, y, names[k], ssc.order == k ? 0 : 1, T_ORDER, k);
+			x -= 12;
+		}
+	}
+	y += ROW_H + ROW_GAP;
+	// how long each shows: a stepper
+	if (y + ROW_H > CLIP_TOP) {
+		text(fb, F20, "Each photo shows for", MARGIN, y + ROW_H / 2, C_TEXT, 0, CLIP_TOP, H);
+		int bw = BTN_H + 8, lw = 140, x = W - MARGIN - bw;
+		bool p = is_pressed(T_STEP, 1);
+		fill_round(fb, x, y, bw, BTN_H, radius(BTN_H), p ? C_PRESSED_GREY : C_GREY, 255);
+		icon(fb, ICON24, "plus", x + bw / 2 - 12, y + BTN_H / 2, C_TEXT);
+		target(x, y, bw, BTN_H, T_STEP, 1);
+		char v[32];
+		secs_text(ssc.secs, v, sizeof v);
+		x -= lw;
+		text(fb, F20, v, x + (lw - text_width(F20, v)) / 2, y + BTN_H / 2, C_TEXT, 0, CLIP_TOP, H);
+		x -= bw;
+		p = is_pressed(T_STEP, -1);
+		fill_round(fb, x, y, bw, BTN_H, radius(BTN_H), p ? C_PRESSED_GREY : C_GREY, 255);
+		icon(fb, ICON24, "minus", x + bw / 2 - 12, y + BTN_H / 2, C_TEXT);
+		target(x, y, bw, BTN_H, T_STEP, -1);
+	}
+	y += ROW_H + 28;
+	heading(fb, "PHOTOS FROM", y);
+	y += 14 + ROW_GAP;
+	// All photos, then each album: a ring, filled when it's chosen
+	bool all = !ssc_chosen_here();
+	for (int k = -1; k < lib.n_albums; k++, y += ROW_H + 4) {
+		if (y + ROW_H <= CLIP_TOP || y >= H) continue;
+		bool on = k < 0 ? all : ssc_find(lib.albums[k].name) >= 0;
+		if (is_pressed(T_SS_PICK, k)) fill_round(fb, MARGIN - 12, y, W - 2 * MARGIN + 24, ROW_H, radius(ROW_H), 0xffffff, 51);
+		fill_round(fb, MARGIN, y + 11, 26, 26, 13, on ? C_ACCENT : C_DIM, 255);
+		if (!on) fill_round(fb, MARGIN + 2, y + 13, 22, 22, 11, C_BG, 255);
+		if (on) icon(fb, ICON24, "check", MARGIN + 1, y + ROW_H / 2, 0xffffff);
+		char c[32];
+		int n = k < 0 ? lib.n : lib.albums[k].count;
+		snprintf(c, sizeof c, n == 1 ? "1 photo" : "%d photos", n);
+		text(fb, F20, k < 0 ? "All photos" : lib.albums[k].name, MARGIN + 40, y + ROW_H / 2, C_TEXT, W - 2 * MARGIN - 40 - 140, CLIP_TOP, H);
+		text_right(fb, F16, c, W - MARGIN, y + ROW_H / 2, C_DIM);
+		int ty = y < CLIP_TOP ? CLIP_TOP : y;
+		target(MARGIN - 12, ty, W - 2 * MARGIN + 24, y + ROW_H - ty, T_SS_PICK, k);
+	}
+	sc_limit(s, y + off - TOP + 8, H - TOP);
+	fill(fb, 0, 0, W, CLIP_TOP, C_BG);
+	back_button(fb, "Photos");
+	draw_header_title(fb, "Slideshow", BACK_X + BACK_W + 20, W - MARGIN - (BACK_X + BACK_W + 20));
+}
+
+static void ss_choose(int k) { // All photos (-1), or an album on or off
+	if (k < 0) { for (int i = 0; i < ssc.n; i++) free(ssc.albums[i]); ssc.n = 0; }
+	else if (k < lib.n_albums) {
+		for (int i = ssc.n - 1; i >= 0; i--) { // (those no longer there, forgotten, so they don't come back with a new album of the name)
+			bool here = false;
+			for (int a = 0; a < lib.n_albums; a++) here |= !strcmp(lib.albums[a].name, ssc.albums[i]);
+			if (!here) ssc_forget(ssc.albums[i]);
+		}
+		ssc_toggle(lib.albums[k].name);
+	}
+	ssc_save();
+	redraw();
 }
 
 /* ---- the frame ---- */
@@ -1017,9 +1330,11 @@ static void draw(uint32_t *fb) {
 		case S_IMPORT: draw_import(fb); break;
 		case S_EXPORT: draw_export(fb); break;
 		case S_REMOTE: draw_remote(fb); break;
+		case S_RENAME: draw_rename(fb); break;
+		case S_SLIDES: draw_slides(fb); break;
 		}
 	}
-	if (dlg.on) draw_dialog(fb);
+	if (ask.kind) draw_ask(fb);
 }
 
 /* ---- touch ---- */
@@ -1032,7 +1347,9 @@ static struct {
 	double x0, y0, x, y, start_pos;
 	uint64_t t0;
 	double vx[4], vy[4], vt[4]; int nv; // the last few moves, for a flick's speed
+	uint64_t hold_at; // held on an album till then: its sheet
 } touch;
+#define HOLD_MS 400 // (the interface's long press)
 
 static void go(int s) { screen = s; pressed = -1; redraw(); }
 
@@ -1097,10 +1414,24 @@ static void tap(struct target *t) {
 		redraw();
 		break;
 	case T_DELETE:
-		if (screen == S_VIEW && view_at >= 0 && view_at < grid_n) dlg_open(&lib.photos[grid[view_at]].key, 1);
-		else if (screen == S_ALBUM && n_chosen) dlg_open(chosen, n_chosen);
+		if (screen == S_VIEW && view_at >= 0 && view_at < grid_n) ask_photos(&lib.photos[grid[view_at]].key, 1);
+		else if (screen == S_ALBUM && n_chosen) ask_photos(chosen, n_chosen);
 		break;
-	case T_KEY: dlg_key(t->arg); break;
+	case T_ASK: ask_answer(t->arg); break;
+	case T_SCRIM: ask_close(); break; // (outside the card: as Cancel)
+	case T_SAVE: rename_save(); break;
+	case T_SLIDES: sc[S_SLIDES].pos = 0; sc[S_SLIDES].anim.on = false; go(S_SLIDES); break;
+	case T_ORDER: ssc.order = t->arg; ssc_save(); redraw(); break;
+	case T_STEP: {
+		int n = (int)(sizeof ss_steps / sizeof *ss_steps), i = 0;
+		while (i < n - 1 && ss_steps[i] != ssc.secs) i++;
+		i += t->arg;
+		ssc.secs = ss_steps[i < 0 ? 0 : i > n - 1 ? n - 1 : i];
+		ssc_save();
+		redraw();
+		break;
+	}
+	case T_SS_PICK: ss_choose(t->arg); break;
 	case T_IMPORT: to_stick_screen(S_IMPORT); break;
 	case T_EXPORT: to_stick_screen(S_EXPORT); break;
 	case T_PICK:
@@ -1119,7 +1450,15 @@ static void tap(struct target *t) {
 	}
 }
 
-static bool scrolls(void) { return !dlg.on && (screen == S_ALBUMS || screen == S_ALBUM || screen == S_IMPORT || screen == S_EXPORT); }
+static bool scrolls(void) { return !ask.kind && (screen == S_ALBUMS || screen == S_ALBUM || screen == S_IMPORT || screen == S_EXPORT || screen == S_SLIDES); }
+
+// A key acts as it's pressed; backspace again and again while it's held
+static void kb_down(int arg) {
+	const struct kkey *k = kb_key(arg / 16, arg % 16);
+	if (!k || !k->s) return;
+	kb_press(k->s);
+	kb_repeat_at = k->s[0] == K_BACK ? now_ms() + 500 : 0;
+}
 
 static void pointer(const struct pointer_ev *e) {
 	if (saver) return; // (the interface keeps touches from the screensaver)
@@ -1134,6 +1473,8 @@ static void pointer(const struct pointer_ev *e) {
 		if (scrolls()) { sc[screen].pos = sc_pos(&sc[screen]); sc[screen].anim.on = false; touch.start_pos = sc[screen].pos; }
 		pressed = hit(x, y);
 		if (pressed >= 0 && targets[pressed].id == T_TOGGLE) pressed = -1; // (no highlight over a photo)
+		if (pressed >= 0 && targets[pressed].id == T_KB) kb_down(targets[pressed].arg);
+		touch.hold_at = pressed >= 0 && targets[pressed].id == T_ALBUM && targets[pressed].arg >= 0 && !ask.kind ? now_ms() + HOLD_MS : 0;
 		redraw();
 		return;
 	}
@@ -1145,12 +1486,13 @@ static void pointer(const struct pointer_ev *e) {
 	touch.y = y;
 	if (e->kind == 0) {
 		if (!touch.dragging) {
-			bool side = screen == S_VIEW && !dlg.on && fabs(x - touch.x0) > DRAG_PX && !vanim.on;
+			bool side = screen == S_VIEW && !ask.kind && fabs(x - touch.x0) > DRAG_PX && !vanim.on;
 			bool down = scrolls() && fabs(y - touch.y0) > DRAG_PX;
 			if (side || down) {
 				touch.dragging = true;
 				touch.horizontal = side;
 				if (pressed >= 0) { pressed = -1; }
+				touch.hold_at = kb_repeat_at = 0;
 				touch.x0 = x; touch.y0 = y; // (from here, so it doesn't jump by the 12 px)
 			}
 		}
@@ -1171,6 +1513,7 @@ static void pointer(const struct pointer_ev *e) {
 	}
 	// released
 	touch.down = false;
+	touch.hold_at = kb_repeat_at = 0;
 	double v = 0, vxs = 0;
 	if (touch.nv >= 2) {
 		double dt = touch.vt[touch.nv - 1] - touch.vt[0];
@@ -1199,7 +1542,7 @@ static void pointer(const struct pointer_ev *e) {
 	} else if (pressed >= 0) {
 		struct target t = targets[pressed];
 		pressed = -1;
-		if (hit(x, y) >= 0 && targets[hit(x, y)].id == t.id && targets[hit(x, y)].arg == t.arg) tap(&t);
+		if (t.id != T_KB && hit(x, y) >= 0 && targets[hit(x, y)].id == t.id && targets[hit(x, y)].arg == t.arg) tap(&t);
 		redraw();
 	} else if (screen == S_VIEW) {
 		int h = hit(x, y);
@@ -1221,16 +1564,15 @@ static void on_job_progress(void) {
 
 int main(int argc, char **argv) {
 	umask(002); // (what's made in the owner's folder, the group media may change too; its folders get the setgid bit from theirs, as the sandbox won't let us set it)
-	for (int i = 1; i < argc; i++) {
+	for (int i = 1; i < argc; i++)
 		if (!strcmp(argv[i], "--screensaver")) started_as_saver = true;
-		else if (!strcmp(argv[i], "--shuffle")) shuffle_on = true;
-	}
 	const char *h = getenv("HOME");
 	snprintf(home_dir, sizeof home_dir, "%s", h && h[0] ? h : "/tmp");
 	const char *root = getenv("PHOTOS_ROOT");
 	char dp[300];
 	snprintf(dp, sizeof dp, "%s/debug", home_dir);
 	debug = access(dp, F_OK) == 0;
+	ssc_load();
 	// signals as events: told it's the screensaver (USR1) and that it's over (USR2), and asked to stop
 	sigset_t sigs;
 	sigemptyset(&sigs);
@@ -1298,6 +1640,8 @@ int main(int argc, char **argv) {
 			if (timeout < 0 || t < timeout) timeout = t;
 		}
 		if (!saver) { int t = prune_at > now ? (int)(prune_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
+		if (touch.hold_at) { int t = touch.hold_at > now ? (int)(touch.hold_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
+		if (kb_repeat_at) { int t = kb_repeat_at > now ? (int)(kb_repeat_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
 		if (web_listening()) { // (now and then: who's still connected, and whether it can stop)
 			if (!web_at) web_at = now + 15000;
 			int t = web_at > now ? (int)(web_at - now) : 0;
@@ -1328,7 +1672,7 @@ int main(int argc, char **argv) {
 			while (read(sfd, &si, sizeof si) == sizeof si) {
 				if (si.ssi_signo == SIGUSR1 && !saver) {
 					if (screen == S_REMOTE) { remote_close(); screen = S_ALBUMS; } // (the PIN's only taken while it shows)
-					if (dlg.on) dlg_close();
+					if (ask.kind) ask_close();
 					saver_was = screen;
 					saver_start();
 					// black now, whether or not the last frame's been shown (it's hidden till now)
@@ -1360,6 +1704,17 @@ int main(int argc, char **argv) {
 		now = now_ms();
 		if (rescan_at && now >= rescan_at && !(job_on && !job.finished)) { rescan_at = 0; rescan(); }
 		if (!saver && now >= prune_at) { prune_at = now + 3600000; thumbs_prune(); lib_save_index(); trash_purge(); }
+		if (touch.hold_at && now >= touch.hold_at) { // held on an album: its sheet, and nothing more from this touch
+			touch.hold_at = 0;
+			if (touch.down && pressed >= 0 && pressed < n_targets && targets[pressed].id == T_ALBUM && targets[pressed].arg >= 0 && targets[pressed].arg < lib.n_albums) {
+				ask_album(ASK_SHEET, targets[pressed].arg);
+				pressed = -1;
+			}
+		}
+		if (kb_repeat_at && now >= kb_repeat_at) {
+			if (touch.down && screen == S_RENAME) { kb_press((const char[]){ K_BACK, 0 }); kb_repeat_at = now + 60; }
+			else kb_repeat_at = 0;
+		}
 		if (web_at && now >= web_at) {
 			web_at = 0;
 			web_tick();

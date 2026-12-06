@@ -6,6 +6,3 @@ color=e0559a
 allow=media network
 screensaver=yes
 screensaver.args=--screensaver
-option.shuffle=Shuffle the slideshow
-option.shuffle.note=As the screensaver, show the photos in any order, rather than oldest to newest.
-option.shuffle.on=--shuffle

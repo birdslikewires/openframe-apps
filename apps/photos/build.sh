@@ -23,7 +23,7 @@ python3 -I - package/font/info.json > icons.h <<'PY'
 import json, sys
 info = json.load(open(sys.argv[1]))
 print("static const struct { const char *name; uint32_t cp; } icons[] = {")
-for n in ["chevron-left", "image", "images", "image-off", "usb", "monitor-smartphone", "wifi-off", "check", "delete"]:
+for n in ["chevron-left", "image", "images", "image-off", "usb", "monitor-smartphone", "wifi-off", "check", "delete", "arrow-big-up", "arrow-big-up-dash", "plus", "minus"]:
     print('\t{ "%s", 0x%s },' % (n, info[n]["encodedCode"].lstrip("\\")))
 print("};")
 PY

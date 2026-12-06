@@ -398,8 +398,7 @@ static void api_state(struct conn *c) {
 	struct trashed *t;
 	int nt = trash_list(&t);
 	free(t);
-	char p[5];
-	sb_add(&b, "},\"deleted\":%d,\"pin\":%s}", nt, delete_pin_get(p) ? "true" : "false");
+	sb_add(&b, "},\"deleted\":%d}", nt);
 	close(root);
 	json(c, 200, b.p ? b.p : "{}");
 	free(b.p);
@@ -607,14 +606,7 @@ static void api_upload(struct conn *c, struct req *r) {
 }
 
 static void api_delete_album(struct conn *c, const char *album) {
-	int root = root_open(), dir = root >= 0 ? album_open_dir(root, album) : -1;
-	if (dir < 0) { json(c, 404, "{\"error\":\"gone\"}"); if (root >= 0) close(root); return; }
-	struct entry *e;
-	int n = photos_in(dir, &e), done = 0;
-	close(dir);
-	close(root);
-	for (int i = 0; i < n; i++) done += trash_photo(album, e[i].name);
-	free(e);
+	int n, done = trash_album(album, &n);
 	char s[64];
 	snprintf(s, sizeof s, "{\"deleted\":%d}", done);
 	json(c, done == n ? 200 : 500, s);
@@ -750,10 +742,6 @@ static void handle(struct conn *c, struct req *r) {
 		qget(r->query, "id", a, sizeof a);
 		trash_forget(a[0] ? a : NULL);
 		json(c, 200, "{}");
-	} else if (post && !strcmp(r->path, "/api/forget-pin")) {
-		delete_pin_forget();
-		json(c, 200, "{}");
-		wake_main();
 	} else json(c, 404, "{}");
 }
 

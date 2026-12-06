@@ -230,6 +230,25 @@ int lib_album_photos(int album, int **out) {
 	return n;
 }
 
+void lib_album_renamed(int album, const char *to) {
+	static const char *const suffixes[] = { "", "-w" }; // (the screen's, and the page's)
+	for (int i = 0; i < lib.n; i++) {
+		struct photo *p = &lib.photos[i];
+		const char *base = strchr(p->rel, '/');
+		if (p->album != album || !base) continue;
+		char rel[600], from[400], into[400];
+		snprintf(rel, sizeof rel, "%s%s", to, base);
+		uint64_t k = fnv(rel, p->size, p->mtime);
+		struct known *o = known_get(p->key);
+		if (o) known_set(k, o->date, o->exif);
+		for (int s = 0; s < 2; s++) {
+			thumb_path(p->key, suffixes[s], from, sizeof from);
+			thumb_path(k, suffixes[s], into, sizeof into);
+			rename(from, into);
+		}
+	}
+}
+
 const char *lib_path(int i, char *buf, size_t n) {
 	snprintf(buf, n, "%s/%s", lib.root, lib.photos[i].rel);
 	return buf;

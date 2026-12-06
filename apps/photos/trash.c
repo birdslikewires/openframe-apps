@@ -239,34 +239,50 @@ void trash_forget(const char *id) {
 	close(del);
 }
 
-/* ---- the PIN deleting on the OpenFrame asks for, the owner's choice: in the app's own folder ---- */
+/* ---- albums: deleted whole, or renamed ---- */
 
-static void pin_path(char *p, size_t n) { snprintf(p, n, "%s/delete-pin.txt", home_dir); }
+// Every photo in an album deleted (each restorable, as one deleted alone); the album goes with its last. How many there were in *n, and how many went.
+int trash_album(const char *album, int *n) {
+	*n = 0;
+	if (!album[0] || !safe_name(album, 255)) return 0;
+	int root = root_open();
+	if (root < 0) return 0;
+	int dir = album_open_dir(root, album);
+	close(root);
+	if (dir < 0) return 0;
+	char **names = NULL;
+	int k = 0;
+	DIR *d = fdopendir(dup(dir));
+	if (d) rewinddir(d); // (a dup shares where reading's got to)
+	if (d) {
+		struct dirent *de;
+		while ((de = readdir(d))) {
+			struct stat st;
+			if (de->d_name[0] == '.' || !is_photo_name(de->d_name)) continue;
+			if (fstatat(dir, de->d_name, &st, AT_SYMLINK_NOFOLLOW) || !S_ISREG(st.st_mode)) continue;
+			char **nv = realloc(names, (size_t)(k + 1) * sizeof *nv);
+			if (!nv) break;
+			names = nv;
+			if ((names[k] = strdup(de->d_name))) k++;
+		}
+		closedir(d);
+	}
+	close(dir);
+	int done = 0;
+	for (int i = 0; i < k; i++) { done += trash_photo(album, names[i]); free(names[i]); }
+	free(names);
+	*n = k;
+	return done;
+}
 
-bool delete_pin_get(char out[5]) {
-	char p[300];
-	pin_path(p, sizeof p);
-	FILE *f = fopen(p, "re");
-	if (!f) return false;
-	char b[8] = { 0 };
-	bool ok = fgets(b, sizeof b, f) && strlen(b) >= 4;
-	fclose(f);
-	if (ok) { memcpy(out, b, 4); out[4] = 0; }
-	for (int i = 0; ok && i < 4; i++) ok = out[i] >= '0' && out[i] <= '9';
+// An album called something else: false if the name won't do or is taken (errno EEXIST)
+bool album_rename(const char *from, const char *to) {
+	if (!safe_name(from, 255) || !safe_name(to, 100)) { errno = EINVAL; return false; }
+	int root = root_open();
+	if (root < 0) return false;
+	bool ok = renameat2(root, from, root, to, RENAME_NOREPLACE) == 0;
+	int e = errno;
+	close(root);
+	errno = e;
 	return ok;
-}
-bool delete_pin_set(const char *pin) {
-	char p[300], t[310];
-	pin_path(p, sizeof p);
-	snprintf(t, sizeof t, "%s.new", p);
-	int f = open(t, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-	if (f < 0) return false;
-	bool ok = write(f, pin, 4) == 4 && fsync(f) == 0;
-	close(f);
-	return ok && rename(t, p) == 0;
-}
-void delete_pin_forget(void) {
-	char p[300];
-	pin_path(p, sizeof p);
-	unlink(p);
 }

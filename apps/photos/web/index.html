@@ -7,12 +7,14 @@
 <title>Photos on your OpenFrame</title>
 <style>
 :root { --bg: #131920; --card: #1c242c; --text: #e8edf2; --dim: #8b97a3; --accent: #3d9be9; --grey: #3a4a5a; --danger: #b3403a; --warn: #f2b33d; }
-* { box-sizing: border-box; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif; }
 header { position: sticky; top: 0; z-index: 2; background: var(--bg); display: flex; align-items: center; gap: 10px; padding: 12px 16px; flex-wrap: wrap; }
 h1 { font-size: 24px; font-weight: 600; margin: 0; flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button, .btn { font: inherit; color: var(--text); background: var(--grey); border: 0; border-radius: 10px; padding: 10px 16px; min-height: 44px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
+button, .btn, .album, .tile { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+button:active, .btn:active { filter: brightness(.8); }
 button.main { background: var(--accent); }
 button.danger { background: var(--danger); }
 button:disabled { opacity: .4; cursor: default; }
@@ -30,12 +32,15 @@ main { padding: 4px 16px 40px; }
 .selecting .tile .tick { display: block; }
 .tile.sel .tick { background: var(--accent); }
 .tile.sel img { outline: 4px solid var(--accent); outline-offset: -4px; }
-.tile .under { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin: 4px 0 10px; font-size: 14px; color: var(--dim); }
-.tile .under button { min-height: 36px; padding: 6px 12px; font-size: 14px; }
+.pic { position: relative; }
+.pic .left { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 8px; font-size: 14px; background: rgba(0, 0, 0, .6); border-radius: 0 0 8px 8px; }
+.tile .restore { width: 100%; justify-content: center; margin: 6px 0 12px; }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 4px 0 16px; }
 .bar { height: 8px; background: var(--grey); border-radius: 4px; overflow: hidden; margin: 8px 0 4px; }
 .bar div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
-#status { padding: 0 16px; }
+#status { transition: opacity .4s; }
+#status.going { opacity: 0; }
+#status { padding: 0 16px 8px; }
 #login { max-width: 380px; margin: 12vh auto 0; padding: 0 20px; text-align: center; }
 #login h1 { white-space: normal; margin-bottom: 8px; }
 #pin { font: 32px/1 ui-monospace, Menlo, monospace; letter-spacing: 10px; text-align: center; width: 100%; padding: 14px; margin: 16px 0 8px; border-radius: 10px; border: 0; background: var(--card); color: var(--text); }
@@ -71,7 +76,7 @@ main { padding: 4px 16px 40px; }
 "use strict";
 const $ = id => document.getElementById(id);
 const enc = encodeURIComponent;
-let state = null;      // albums, photos in no album, how many deleted, whether deleting on the OpenFrame asks for a PIN
+let state = null;      // albums, photos in no album, how many deleted
 let at = null;         // what's shown: null the albums, "" photos in no album, a name an album, true recently deleted
 let photos = [];
 let chosen = new Set();
@@ -165,7 +170,6 @@ function renderAlbums() {
 	m.append(g);
 	const foot = el("div", { cls: "foot" });
 	if (state.deleted) foot.append(el("div", { cls: "row" }, el("button", { text: "Recently deleted (" + state.deleted + ")", onclick: () => { at = true; renderDeleted(); } })));
-	if (state.pin) foot.append(el("div", { cls: "row" }, el("span", { cls: "note", text: "Deleting photos on the OpenFrame asks for a PIN." }), el("button", { text: "Forget that PIN", onclick: forgetPin })));
 	foot.append(el("p", { cls: "note", text: "Albums are folders on the OpenFrame. JPEG and PNG photos are shown, and photos from an iPhone are sent as JPEG." }));
 	m.append(foot);
 }
@@ -205,11 +209,12 @@ function renderDeleted() {
 		const g = el("div", { cls: "grid" });
 		for (const it of j.items) {
 			const days = Math.max(0, 30 - Math.floor((Date.now() / 1000 - it.when) / 86400));
-			const restore = el("button", { text: "Restore" });
+			const restore = el("button", { cls: "restore", text: "Restore" });
 			restore.onclick = async e => { e.stopPropagation(); restore.disabled = true; await api("/api/restore?id=" + enc(it.id), "POST"); renderDeleted(); };
 			g.append(el("div", { cls: "tile", title: albumName(it.album) + " / " + it.name },
-				el("img", { cls: "sq", loading: "lazy", alt: "", src: "/api/thumb?deleted=" + enc(it.id) }),
-				el("div", { cls: "under" }, el("span", { text: days === 1 ? "1 day left" : days + " days left" }), restore)));
+				el("div", { cls: "pic" }, el("img", { cls: "sq", loading: "lazy", alt: "", src: "/api/thumb?deleted=" + enc(it.id) }),
+					el("div", { cls: "left", text: days === 1 ? "1 day left" : days + " days left" })),
+				restore));
 		}
 		m.append(g);
 	});
@@ -258,12 +263,6 @@ async function forgetAll() {
 	renderDeleted();
 }
 
-async function forgetPin() {
-	if (!confirm("Forget the PIN for deleting on the OpenFrame? The next person to delete a photo there will choose a new one.")) return;
-	await api("/api/forget-pin", "POST");
-	await load();
-}
-
 async function logout() {
 	await api("/api/logout", "POST").catch(() => {});
 	showLogin("You've disconnected. Enter the PIN again to carry on.");
@@ -271,7 +270,11 @@ async function logout() {
 
 /* ---- sending photos ---- */
 
+let statusTimer = 0;
 function status(text, part) {
+	clearTimeout(statusTimer);
+	$("status").classList.remove("going");
+	$("status").querySelector(".bar").classList.remove("hide");
 	$("status").classList.toggle("hide", text === null);
 	if (text !== null) $("statustext").textContent = text;
 	$("statusbar").style.width = Math.round((part || 0) * 100) + "%";
@@ -314,6 +317,13 @@ async function send(files) {
 	if (wrong) s += " " + (wrong === 1 ? "1 wasn't a JPEG or PNG photo" : wrong + " weren't JPEG or PNG photos") + ", so " + (wrong === 1 ? "it wasn't" : "they weren't") + " sent.";
 	status(problem ? problem + " " + s : s, problem ? 0 : 1);
 	if (problem) $("statustext").className = "warn"; else $("statustext").className = "";
+	// all sent: the bar goes after a moment, and the line with it unless it says something went wrong
+	const keep = problem || wrong;
+	statusTimer = setTimeout(() => {
+		if (keep) { $("status").querySelector(".bar").classList.add("hide"); return; }
+		$("status").classList.add("going");
+		statusTimer = setTimeout(() => status(null), 400);
+	}, 3000);
 	await load();
 }
 
