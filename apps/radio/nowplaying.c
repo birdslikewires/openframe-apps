@@ -4,12 +4,14 @@
 // type and code, then the data. We say who we are first ("sprt" srce, our manifest's id), then
 // the station (sprt name), that it's live (sprt live), the title (core minm and asar, from the
 // station's "Artist - Title"), a heartbeat every few seconds (ssnc phbt), and ssnc aend as we
-// stop. The interface answers to the address they come from: "sprt" paus as AirPlay starts (we
+// stop, and the station's logo as its artwork (ssnc PICT, a PNG, in chunks as Shairport Sync sends
+// big items: "ssnc" "chnk", the chunk's index and how many, then the item's type and code). The interface answers to the address they come from: "sprt" paus as AirPlay starts (we
 // stop for it), and "sprt" play as it ends (we carry on).
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -36,6 +38,30 @@ static void send_item(const char *type, const char *code, const char *data) {
 	memcpy(m + 4, code, 4);
 	if (n) memcpy(m + 8, data, n);
 	sendto(fd, m, 8 + n, MSG_DONTWAIT, (struct sockaddr *)&to, sizeof to);
+}
+
+#define CHUNK 60000 // a chunk's data: with its 24 bytes before it, well inside a datagram
+
+bool np_picture(const char *path) {
+	FILE *f = fopen(path, "rb");
+	if (!f) return false;
+	uint8_t *d = malloc(1 << 20);
+	size_t n = d ? fread(d, 1, 1 << 20, f) : 0;
+	fclose(f);
+	bool ok = n > 8 && n < (1 << 20) && fd >= 0;
+	static uint8_t m[24 + CHUNK];
+	uint32_t count = (uint32_t)((n + CHUNK - 1) / CHUNK);
+	for (uint32_t i = 0; ok && i < count; i++) {
+		size_t len = n - (size_t)i * CHUNK < CHUNK ? n - (size_t)i * CHUNK : CHUNK;
+		memcpy(m, "ssncchnk", 8);
+		uint32_t v[2] = { htonl(i), htonl(count) };
+		memcpy(m + 8, v, 8);
+		memcpy(m + 16, "ssncPICT", 8);
+		memcpy(m + 24, d + (size_t)i * CHUNK, len);
+		ok = sendto(fd, m, 24 + len, 0, (struct sockaddr *)&to, sizeof to) == (ssize_t)(24 + len);
+	}
+	free(d);
+	return ok;
 }
 
 void np_start(const char *station) {

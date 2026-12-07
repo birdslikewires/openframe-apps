@@ -65,6 +65,12 @@ void np_start(const char *station);      // our session starts (or another stati
 void np_title(const char *title);        // "Artist - Title", or "" for none
 void np_beat(void);                      // every few seconds while playing
 void np_end(void);                       // we've stopped
+bool np_picture(const char *path);       // the station's logo, a PNG file, as its artwork; false if there's none
+
+/* ---- logo.c: stations' logos, made square for Now Playing ---- */
+#define LOGO_SIDE 360 // px, as Now Playing shows artwork
+bool logo_make(const uint8_t *d, size_t n, const char *path); // a logo (PNG, JPEG, WebP or SVG) to a square PNG at path; false if it can't be used
+void tz_country(char cc[3]);             // this OpenFrame's country (ISO code) by its time zone, or ""
 int np_told(void);                       // after np_fd() polls readable: 'p' stop for AirPlay, 'r' carry on, 0 nothing
 
 /* ---- net.c: the HDHomeRun on the network, and Radio Browser's directory ---- */
@@ -78,12 +84,17 @@ struct tuner {
 };
 bool tuner_discover(struct tuner *t);    // broadcast for one (the first to answer), and read its lineup; blocks up to about 2 s
 void tuner_free(struct tuner *t);
-struct found_station { char name[128]; char url[512]; char where[128]; char uuid[48]; };
+struct found_station { char name[128]; char url[512]; char where[128]; char uuid[48]; char logo[512]; };
 // Radio Browser's stations named like q, most listened to first, up to max; -1 if it can't be reached
 int directory_search(const char *q, struct found_station **out, int max);
 void directory_clicked(const char *uuid); // tells it a station's been chosen, as it asks apps to (its popularity)
+// Where a station's logo might be, best first, up to max: the BBC's own for its stations (by name), then the directory's for its stream (url, if not NULL), then for the station by its name (in country, an ISO code, if it's not "")
+int directory_logos(const char *name, const char *url, const char *country, char out[][512], int max);
+void logo_url_fix(char *u, size_t n);   // a logo's address, as it can be fetched
 // An HTTP(S) GET into a malloc'd string, up to max bytes; NULL on failure
 char *http_get(const char *url, size_t max, int timeout_ms);
+// The same for a file: NULL if it fails, is empty, or is over max
+uint8_t *http_get_bin(const char *url, size_t max, int timeout_ms, size_t *n);
 // Calls each(key, value) for every string or number in each object of a JSON array, then each(NULL, NULL) after each object
 void json_array_walk(const char *js, void (*each)(const char *k, const char *v, void *ctx), void *ctx);
 

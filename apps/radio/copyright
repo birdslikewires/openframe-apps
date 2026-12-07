@@ -9,8 +9,9 @@ License: GPL-3.0-or-later
 Files: usr/lib/ofapp-radio/radio
 Copyright: 2026 Andrew Davison
            2000-2026 the FFmpeg developers
-License: GPL-3.0-or-later and LGPL-2.1+
-Comment: Radio, built with parts of FFmpeg 7.1.5 (its HTTP, HTTPS and HLS, the demuxers and decoders radio stations need, and its resampler, LGPL-2.1 or later, statically linked). FFmpeg's release is published beside the package, at https://apps.openbeak.net/source/ofapp-radio/<version>/, with the recipe that builds it, so the program can be relinked against another FFmpeg.
+           2013-2014 Mikko Mononen
+License: GPL-3.0-or-later and LGPL-2.1+ and Zlib
+Comment: Radio, built with parts of FFmpeg 7.1.5 (its HTTP, HTTPS and HLS, the demuxers and decoders radio stations need, its resampler, and the PNG, JPEG and WebP decoders and scaler for logos, LGPL-2.1 or later, statically linked), and nanosvg (https://github.com/memononen/nanosvg, Zlib), which draws logos that are SVG. FFmpeg's release is published beside the package, at https://apps.openbeak.net/source/ofapp-radio/<version>/, with the recipe that builds it, so the program can be relinked against another FFmpeg.
 
 Files: usr/share/ofapp-radio/Montserrat-Medium.ttf
 Copyright: 2011 The Montserrat Project Authors (https://github.com/JulietaUla/Montserrat)

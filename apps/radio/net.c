@@ -21,7 +21,8 @@
 
 /* ---- HTTP ---- */
 
-char *http_get(const char *url, size_t max, int timeout_ms) {
+// (n: its length; too: set if there was more than max, which is then all that's there)
+static char *get(const char *url, size_t max, int timeout_ms, size_t *len, bool *too) {
 	AVIOContext *io = NULL;
 	AVDictionary *o = NULL;
 	char t[32];
@@ -36,7 +37,7 @@ char *http_get(const char *url, size_t max, int timeout_ms) {
 	char *buf = malloc(cap + 1);
 	while (buf) {
 		if (n == cap) {
-			if (cap >= max) break;
+			if (cap >= max) { uint8_t one; *too = avio_read(io, &one, 1) > 0; break; }
 			cap = cap * 2 > max ? max : cap * 2;
 			char *nb = realloc(buf, cap + 1);
 			if (!nb) { free(buf); buf = NULL; break; }
@@ -48,7 +49,21 @@ char *http_get(const char *url, size_t max, int timeout_ms) {
 	}
 	avio_closep(&io);
 	if (buf) buf[n] = 0;
+	*len = n;
 	return buf;
+}
+
+char *http_get(const char *url, size_t max, int timeout_ms) {
+	size_t n;
+	bool too = false;
+	return get(url, max, timeout_ms, &n, &too);
+}
+
+uint8_t *http_get_bin(const char *url, size_t max, int timeout_ms, size_t *n) {
+	bool too = false;
+	char *b = get(url, max, timeout_ms, n, &too);
+	if (b && (too || !*n)) { free(b); b = NULL; }
+	return (uint8_t *)b;
 }
 
 /* ---- JSON: an array of objects, their strings and numbers (nested values skipped) ---- */
@@ -288,6 +303,7 @@ static void search_each(const char *k, const char *v, void *vc) {
 		while (n && c->cur.name[n - 1] == ' ') c->cur.name[--n] = 0;
 	} else if (!strcmp(k, "url_resolved")) snprintf(c->cur.url, sizeof c->cur.url, "%s", v);
 	else if (!strcmp(k, "stationuuid")) snprintf(c->cur.uuid, sizeof c->cur.uuid, "%s", v);
+	else if (!strcmp(k, "favicon")) snprintf(c->cur.logo, sizeof c->cur.logo, "%s", v);
 	else if (!strcmp(k, "codec")) snprintf(c->codec, sizeof c->codec, "%s", v);
 	else if (!strcmp(k, "bitrate")) c->bitrate = atoi(v);
 	else if (!strcmp(k, "country")) {
@@ -334,4 +350,101 @@ void directory_clicked(const char *uuid) {
 	char u[160];
 	snprintf(u, sizeof u, DIRECTORY "/json/url/%s", uuid);
 	free(http_get(u, 16384, 4000));
+}
+
+/* ---- logos: where a station's might be, best first ---- */
+
+// The BBC's own, for its stations as a UK tuner names them: a square SVG for each network, local stations too, at an address made from its name ("BBC Merseyside": bbc_radio_merseyside)
+static bool bbc_logo(const char *name, char *out, size_t n) {
+	static const char *const known[][2] = {
+		{ "BBC Radio 1", "bbc_radio_one" }, { "BBC R1X", "bbc_1xtra" }, { "BBC Radio 1Xtra", "bbc_1xtra" }, { "BBC 1Xtra", "bbc_1xtra" },
+		{ "BBC Radio 2", "bbc_radio_two" }, { "BBC Radio 3", "bbc_radio_three" }, { "BBC Radio 4", "bbc_radio_four" },
+		{ "BBC Radio 4 Ex", "bbc_radio_four_extra" }, { "BBC Radio 4 Extra", "bbc_radio_four_extra" },
+		{ "BBC R5L", "bbc_radio_five_live" }, { "BBC Radio 5 Live", "bbc_radio_five_live" },
+		{ "BBC R5SX", "bbc_radio_five_live_sports_extra" }, { "BBC Radio 5 Sports Extra", "bbc_radio_five_live_sports_extra" },
+		{ "BBC 6 Music", "bbc_6music" }, { "BBC Radio 6 Music", "bbc_6music" },
+		{ "BBC Asian Net.", "bbc_asian_network" }, { "BBC Asian Network", "bbc_asian_network" },
+		{ "BBC World Sv.", "bbc_world_service" }, { "BBC World Service", "bbc_world_service" },
+	};
+	char id[96] = "";
+	for (size_t i = 0; i < sizeof known / sizeof known[0] && !id[0]; i++)
+		if (!strcasecmp(name, known[i][0])) snprintf(id, sizeof id, "%s", known[i][1]);
+	if (!id[0]) { // a local station: "BBC <place>" or "BBC Radio <place>", letters and spaces only
+		const char *p = !strncasecmp(name, "BBC Radio ", 10) ? name + 10 : !strncasecmp(name, "BBC ", 4) ? name + 4 : NULL;
+		if (!p || !*p) return false;
+		size_t o = (size_t)snprintf(id, sizeof id, "bbc_radio_");
+		for (; *p && o + 1 < sizeof id; p++) {
+			if (*p >= 'A' && *p <= 'Z') id[o++] = (char)(*p - 'A' + 'a');
+			else if ((*p >= 'a' && *p <= 'z')) id[o++] = *p;
+			else if (*p == ' ') id[o++] = '_';
+			else return false;
+		}
+		id[o] = 0;
+	}
+	snprintf(out, n, "https://sounds.files.bbci.co.uk/3.7.0/networks/%s/colour_default.svg", id);
+	return true;
+}
+
+struct logo_ctx { const char *name; char (*out)[512]; int n, max; char cur_name[160], cur_logo[512]; };
+
+// A directory entry that is the station: its name exactly, or with only a note after it ("BBC Radio 1 (128k)", "Capital - The UK's No.1"), not another station named after it ("BBC Radio 4 Extra", "Heart 80s")
+static bool same_station(const char *entry, const char *name) {
+	while (*entry == ' ') entry++;
+	size_t n = strlen(name);
+	if (strncasecmp(entry, name, n)) return false;
+	const char *r = entry + n;
+	while (*r == ' ') r++;
+	return !*r || *r == '(' || !strncmp(r, "- ", 2);
+}
+
+static void logo_each(const char *k, const char *v, void *vc) {
+	struct logo_ctx *c = vc;
+	if (!k) {
+		if (c->cur_logo[0] && c->n < c->max && (!c->name || same_station(c->cur_name, c->name))) {
+			bool dup = false;
+			for (int i = 0; i < c->n && !dup; i++) dup = !strcmp(c->out[i], c->cur_logo);
+			if (!dup) snprintf(c->out[c->n++], 512, "%s", c->cur_logo);
+		}
+		c->cur_name[0] = c->cur_logo[0] = 0;
+	} else if (!strcmp(k, "name")) snprintf(c->cur_name, sizeof c->cur_name, "%s", v);
+	else if (!strcmp(k, "favicon") && !strncmp(v, "http", 4)) snprintf(c->cur_logo, sizeof c->cur_logo, "%s", v);
+}
+
+static int directory_logos_from(const char *u, const char *name, char out[][512], int n, int max) {
+	if (n >= max) return n;
+	char *js = http_get(u, 1 << 20, 8000);
+	if (!js) return n;
+	struct logo_ctx c = { .name = name, .out = out + n, .max = max - n };
+	json_array_walk(js, logo_each, &c);
+	free(js);
+	return n + c.n;
+}
+
+int directory_logos(const char *name, const char *url, const char *country, char out[][512], int max) {
+	int n = 0;
+	char e[1600], u[1800];
+	if (name && bbc_logo(name, out[0], 512)) n++;
+	if (url) { // the directory's entry for its stream
+		url_escape(url, e, sizeof e);
+		snprintf(u, sizeof u, DIRECTORY "/json/stations/byurl?url=%s", e);
+		n = directory_logos_from(u, NULL, out, n, max);
+	}
+	if (name) { // the station by its name: the most listened to first, in our country if we know it
+		url_escape(name, e, sizeof e);
+		snprintf(u, sizeof u, DIRECTORY "/json/stations/search?name=%s%s%s&hidebroken=true&order=clickcount&reverse=true&limit=40", e, country[0] ? "&countrycode=" : "", country);
+		n = directory_logos_from(u, name, out, n, max);
+	}
+	return n;
+}
+
+void logo_url_fix(char *u, size_t n) {
+	// Wikimedia makes its pictures only at its own widths now (a 472 px one's refused, a 500 px one's fine): ours, at 500
+	const char *host = "https://upload.wikimedia.org/";
+	if (strncmp(u, host, strlen(host)) || !strstr(u, "/thumb/")) return;
+	char *slash = strrchr(u, '/'), *px = slash ? strstr(slash, "px-") : NULL;
+	if (!px || px == slash + 1) return;
+	for (char *d = slash + 1; d < px; d++) if (*d < '0' || *d > '9') return;
+	char rest[512];
+	snprintf(rest, sizeof rest, "%s", px);
+	snprintf(slash + 1, n - (size_t)(slash + 1 - u), "500%s", rest);
 }

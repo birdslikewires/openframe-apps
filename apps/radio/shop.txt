@@ -4,7 +4,7 @@ licence=GPL-3.0-or-later
 source=https://github.com/birdslikewires/openframe-apps/tree/main/apps/radio
 community=https://github.com/birdslikewires/openframe-apps/issues
 
-Radio keeps one list of the stations you choose, and plays each with a tap. Go back to the home screen and the music carries on. Now Playing shows the station and, if the station sends it, what's playing. Tap Stop at the top of Radio to stop.
+Radio keeps one list of the stations you choose, and plays each with a tap. Go back to the home screen and the music carries on. Now Playing shows the station with its logo, when we can find one, and what's playing, if the station sends it. Tap Stop at the top of Radio to stop.
 
 Tap Add to choose stations. If you have an HDHomeRun tuner on your network, the OpenFrame finds it by itself and lists its radio stations, so you can listen to Freeview radio straight from the tuner. Search finds stations from around the world in Radio Browser's free directory, and By address takes a stream's web address. Touch and hold a station to rename or remove it.
 

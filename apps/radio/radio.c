@@ -82,6 +82,7 @@ struct station {
 	char value[512]; // a tuner's channel number, or a stream's address
 	char base[96];   // a tuner's address, as last found
 	char own[128];   // a tuner station's name as the tuner gives it (how it's found again, whatever it's called here)
+	char hint[512];  // where its logo is, if the directory said as it was added (not kept: it's only for finding the logo)
 };
 static struct station *st;
 static int n_st;
@@ -189,6 +190,93 @@ static bool disc_take(void) {
 	}
 	if (changed) stations_save();
 	return true;
+}
+
+/* ---- logos: looked for on a thread, for the stations without one, and kept in logos/ ---- */
+
+struct logo_job { char path[300]; int kind; char name[128]; char url[512]; char hint[512]; };
+static struct logo_job *ljobs;
+static int n_ljobs;
+static pthread_t logo_th;
+static atomic_int logo_state; // 0 idle, 1 looking, 2 done (to be taken)
+static atomic_int logo_made;  // goes up as each is done, so the loop can see if the one playing has come
+static bool logo_again;       // stations added while it looked: another look after
+
+// Named by what it's for: a tuner station by the tuner's name for it, an internet one by its address
+static void logo_path(const struct station *s, char *p, size_t n) {
+	uint64_t h = (1469598103934665603ULL ^ (uint64_t)s->kind) * 1099511628211ULL;
+	for (const char *k = s->kind == K_TUNER ? s->own : s->value; *k; k++) h = (h ^ (uint8_t)*k) * 1099511628211ULL;
+	snprintf(p, n, "%s/logos/%016llx.png", home_dir, (unsigned long long)h);
+}
+
+// None yet, or none found over a week ago (an empty file says we looked): worth a look
+static bool logo_wanted(const struct station *s) {
+	char p[300];
+	struct stat sb;
+	logo_path(s, p, sizeof p);
+	if (stat(p, &sb) < 0) return true;
+	return sb.st_size == 0 && time(NULL) - sb.st_mtime > 7 * 24 * 3600;
+}
+
+#define LOGO_TRIES 4 // pictures fetched for a station, at most, before giving up on it
+
+static void *logo_run(void *a) {
+	char cc[3];
+	tz_country(cc);
+	char (*cand)[512] = calloc(8, 512);
+	for (int j = 0; cand && j < n_ljobs; j++) {
+		struct logo_job *jb = &ljobs[j];
+		int n = 0;
+		if (jb->hint[0]) snprintf(cand[n++], 512, "%s", jb->hint);
+		n += directory_logos(jb->name, jb->kind == K_WEB ? jb->url : NULL, cc, cand + n, 8 - n);
+		bool made = false;
+		for (int c = 0; c < n && c < LOGO_TRIES && !made; c++) {
+			size_t len;
+			logo_url_fix(cand[c], 512);
+			uint8_t *d = http_get_bin(cand[c], 2 << 20, 8000, &len);
+			if (d) made = logo_make(d, len, jb->path);
+			free(d);
+		}
+		if (!made) { unlink(jb->path); FILE *f = fopen(jb->path, "w"); if (f) fclose(f); } // (none: we looked, and won't again for a while)
+		atomic_fetch_add(&logo_made, 1);
+		poke();
+	}
+	free(cand);
+	atomic_store(&logo_state, 2);
+	poke();
+	return NULL;
+}
+
+static void logo_start(void) {
+	if (atomic_load(&logo_state)) { logo_again = true; return; }
+	free(ljobs);
+	ljobs = NULL;
+	n_ljobs = 0;
+	for (int i = 0; i < n_st; i++) {
+		if (!logo_wanted(&st[i])) continue;
+		struct logo_job *nj = realloc(ljobs, (size_t)(n_ljobs + 1) * sizeof *ljobs);
+		if (!nj) break;
+		ljobs = nj;
+		struct logo_job *jb = &ljobs[n_ljobs++];
+		logo_path(&st[i], jb->path, sizeof jb->path);
+		jb->kind = st[i].kind;
+		snprintf(jb->name, sizeof jb->name, "%s", st[i].kind == K_TUNER ? st[i].own : st[i].name);
+		snprintf(jb->url, sizeof jb->url, "%s", st[i].kind == K_WEB ? st[i].value : "");
+		snprintf(jb->hint, sizeof jb->hint, "%s", st[i].hint);
+	}
+	if (!n_ljobs) return;
+	char d[300];
+	snprintf(d, sizeof d, "%s/logos", home_dir);
+	mkdir(d, 0755);
+	atomic_store(&logo_state, 1);
+	if (pthread_create(&logo_th, NULL, logo_run, NULL) != 0) atomic_store(&logo_state, 0);
+}
+
+static void logo_take(void) {
+	if (atomic_load(&logo_state) != 2) return;
+	pthread_join(logo_th, NULL);
+	atomic_store(&logo_state, 0);
+	if (logo_again) { logo_again = false; logo_start(); }
 }
 
 /* ---- searching Radio Browser: on a thread ---- */
@@ -318,6 +406,18 @@ static uint64_t title_seen;
 static uint64_t beat_at;
 static int last_state = P_STOPPED;
 
+// Now Playing told of a station: its name, what it's playing, and its logo if we have it
+static bool logo_sent;
+static int logo_seen;
+static void np_station(int i) {
+	char p[300];
+	np_start(st[i].name);
+	np_title(np_line);
+	logo_path(&st[i], p, sizeof p);
+	logo_sent = np_picture(p);
+	logo_seen = atomic_load(&logo_made);
+}
+
 static void play(int i) {
 	if (i < 0 || i >= n_st) return;
 	struct station *s = &st[i];
@@ -335,8 +435,7 @@ static void play(int i) {
 	held = false;
 	np_line[0] = 0;
 	player_play(url, s->kind == K_TUNER);
-	np_start(s->name);
-	np_title("");
+	np_station(i);
 	beat_at = now_ms() + 5000;
 	redraw();
 }
@@ -705,6 +804,7 @@ static void probe_news(void) {
 	}
 	station_add(K_WEB, name, field, NULL);
 	stations_save();
+	logo_start();
 	screen = S_HOME;
 	pressed = -1;
 	sc_anim(&sc[S_HOME], sc[S_HOME].max + CARD_H + GAP, 400); // (down to it, at the end)
@@ -773,7 +873,7 @@ static void rename_go(void) {
 	snprintf(r->name, sizeof r->name, "%s", a);
 	clean(r->name);
 	stations_save();
-	if (renaming == playing && !held) { np_start(r->name); np_title(np_line); } // (Now Playing, under its new name)
+	if (renaming == playing && !held) np_station(renaming); // (Now Playing, under its new name)
 	renaming = -1;
 	screen = S_HOME;
 	pressed = -1;
@@ -848,7 +948,7 @@ static void tap(struct target *t) {
 		struct tuner_channel *c = &tuner.ch[t->arg];
 		int i = find_station(K_TUNER, c->number);
 		if (i >= 0) station_remove(i);
-		else { station_add(K_TUNER, c->name, c->number, tuner.base); stations_save(); }
+		else { station_add(K_TUNER, c->name, c->number, tuner.base); stations_save(); logo_start(); }
 		redraw();
 		break;
 	}
@@ -858,8 +958,10 @@ static void tap(struct target *t) {
 		int i = find_station(K_WEB, f->url);
 		if (i >= 0) station_remove(i);
 		else {
-			station_add(K_WEB, f->name, f->url, NULL);
+			int ni = station_add(K_WEB, f->name, f->url, NULL);
+			if (ni >= 0) snprintf(st[ni].hint, sizeof st[ni].hint, "%s", f->logo);
 			stations_save();
+			logo_start();
 			// (Radio Browser asks apps to say when a station's chosen: how it knows which are listened to)
 			char *u = strdup(f->uuid);
 			pthread_t ct;
@@ -970,6 +1072,7 @@ int main(int argc, char **argv) {
 	player_init(wake_fd);
 	np_init();
 	disc_start();
+	logo_start();
 	for (;;) {
 		if (need_frame && wl_frame_due()) {
 			uint32_t *fb = wl_frame_begin();
@@ -998,6 +1101,16 @@ int main(int argc, char **argv) {
 			if (playing >= 0) player_news();
 			if (disc_take()) redraw();
 			if (search_take()) redraw();
+			logo_take();
+			int made = atomic_load(&logo_made);
+			if (made != logo_seen) { // a logo's come: the playing station's, if it hadn't one
+				logo_seen = made;
+				if (playing >= 0 && !held && !logo_sent) {
+					char p[300];
+					logo_path(&st[playing], p, sizeof p);
+					logo_sent = np_picture(p);
+				}
+			}
 			probe_news();
 		}
 		if (p[2].revents & POLLIN) {
