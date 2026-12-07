@@ -1128,10 +1128,9 @@ static void pointer(const struct pointer_ev *e) {
 	}
 	if (!touch.down) return;
 	if (lift.i >= 0) { // a card lifted: it follows the finger, and nothing scrolls but by the edges
-		lift.fx = x;
-		lift.fy = y;
 		if (!lift.moved && hypot(x - lift.x0, y - lift.y0) > DRAG_PX) { lift.moved = true; lift.still_at = 0; }
-		if (e->kind != 2) { redraw(); return; }
+		if (lift.moved) { lift.fx = x; lift.fy = y; } // (till then it stays put, not shaking with the finger's small movements, as the home screen's tiles do)
+		if (e->kind != 2) { if (lift.moved) redraw(); return; }
 		touch.down = false;
 		touch.hold_at = 0;
 		int i = lift.i;
