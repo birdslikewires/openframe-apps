@@ -81,6 +81,7 @@ struct station {
 	char name[128];
 	char value[512]; // a tuner's channel number, or a stream's address
 	char base[96];   // a tuner's address, as last found
+	char own[128];   // a tuner station's name as the tuner gives it (how it's found again, whatever it's called here)
 };
 static struct station *st;
 static int n_st;
@@ -91,9 +92,9 @@ static void stations_save(void) {
 	snprintf(tmp, sizeof tmp, "%s.new", p);
 	FILE *f = fopen(tmp, "w");
 	if (!f) return;
-	fprintf(f, "# Radio's stations, in order: tuner<TAB>name<TAB>channel<TAB>address, or web<TAB>name<TAB>address\n");
+	fprintf(f, "# Radio's stations, in order: tuner<TAB>name<TAB>channel<TAB>address<TAB>the tuner's name for it, or web<TAB>name<TAB>address\n");
 	for (int i = 0; i < n_st; i++) {
-		if (st[i].kind == K_TUNER) fprintf(f, "tuner\t%s\t%s\t%s\n", st[i].name, st[i].value, st[i].base);
+		if (st[i].kind == K_TUNER) fprintf(f, "tuner\t%s\t%s\t%s\t%s\n", st[i].name, st[i].value, st[i].base, st[i].own);
 		else fprintf(f, "web\t%s\t%s\n", st[i].name, st[i].value);
 	}
 	if (fflush(f) == 0 && fsync(fileno(f)) == 0 && fclose(f) == 0) rename(tmp, p);
@@ -113,6 +114,7 @@ static int station_add(int kind, const char *name, const char *value, const char
 	snprintf(s->name, sizeof s->name, "%s", name);
 	snprintf(s->value, sizeof s->value, "%s", value);
 	snprintf(s->base, sizeof s->base, "%s", base ? base : "");
+	snprintf(s->own, sizeof s->own, "%s", name);
 	clean(s->name);
 	clean(s->value);
 	return n_st++;
@@ -126,9 +128,12 @@ static void stations_load(void) {
 	while (fgets(line, sizeof line, f)) {
 		line[strcspn(line, "\n")] = 0;
 		if (line[0] == '#' || !line[0]) continue;
-		char *f1 = strtok(line, "\t"), *f2 = strtok(NULL, "\t"), *f3 = strtok(NULL, "\t"), *f4 = strtok(NULL, "\t");
+		char *f1 = strtok(line, "\t"), *f2 = strtok(NULL, "\t"), *f3 = strtok(NULL, "\t"), *f4 = strtok(NULL, "\t"), *f5 = strtok(NULL, "\t");
 		if (!f1 || !f2 || !f3) continue;
-		if (!strcmp(f1, "tuner")) station_add(K_TUNER, f2, f3, f4);
+		if (!strcmp(f1, "tuner")) {
+			int i = station_add(K_TUNER, f2, f3, f4);
+			if (i >= 0 && f5) snprintf(st[i].own, sizeof st[i].own, "%s", f5);
+		}
 		else if (!strcmp(f1, "web")) station_add(K_WEB, f2, f3, NULL);
 	}
 	fclose(f);
@@ -162,7 +167,7 @@ static void disc_start(void) {
 static int playing = -1; // the station playing (or trying to), or -1
 static bool held;        // stopped for AirPlay, to carry on after
 
-// A tuner's channels found: the one we have taken in, and our tuner stations kept up to date (their address, and their number, if the broadcaster's moved them: by name)
+// A tuner's channels found: the one we have taken in, and our tuner stations kept up to date (their address, and their number, if the broadcaster's moved them: by the tuner's name for it)
 static bool disc_take(void) {
 	if (atomic_load(&disc_state) != 2) return false;
 	pthread_join(disc_th, NULL);
@@ -175,9 +180,9 @@ static bool disc_take(void) {
 		if (st[i].kind != K_TUNER) continue;
 		if (strcmp(st[i].base, tuner.base)) { snprintf(st[i].base, sizeof st[i].base, "%s", tuner.base); changed = true; }
 		bool there = false;
-		for (int c = 0; c < tuner.n && !there; c++) there = !strcmp(tuner.ch[c].number, st[i].value) && !strcmp(tuner.ch[c].name, st[i].name);
+		for (int c = 0; c < tuner.n && !there; c++) there = !strcmp(tuner.ch[c].number, st[i].value) && !strcmp(tuner.ch[c].name, st[i].own);
 		for (int c = 0; c < tuner.n && !there; c++)
-			if (!strcmp(tuner.ch[c].name, st[i].name)) {
+			if (!strcmp(tuner.ch[c].name, st[i].own)) {
 				if (i != playing) { snprintf(st[i].value, sizeof st[i].value, "%s", tuner.ch[c].number); changed = true; }
 				there = true;
 			}
@@ -210,7 +215,7 @@ static void *click_run(void *a) {
 
 /* ---- screens ---- */
 
-enum { S_HOME, S_ADD, S_TUNER, S_SEARCH, S_ADDRESS, N_SCREENS };
+enum { S_HOME, S_ADD, S_TUNER, S_SEARCH, S_ADDRESS, S_RENAME, N_SCREENS };
 static int screen = S_HOME;
 static bool need_frame = true;
 static void redraw(void) { need_frame = true; }
@@ -412,7 +417,7 @@ static void draw_home(uint32_t *fb) {
 		icon(fb, ICON40, "radio", W / 2 - 20, 190, C_DIM);
 		const char *t = "No stations yet";
 		text(fb, F28, t, (W - text_width(F28, t)) / 2, 250, C_TEXT, 0, 0, H);
-		text_wrap_centred(fb, F20, "Tap Add to choose some, from a tuner on your network or from the internet. Touch and hold a station to remove it.", (W - 560) / 2, 300, 560, 28, C_DIM);
+		text_wrap_centred(fb, F20, "Tap Add to choose some, from a tuner on your network or from the internet. Touch and hold a station to rename or remove it.", (W - 560) / 2, 300, 560, 28, C_DIM);
 	}
 }
 
@@ -714,9 +719,9 @@ static void draw_address(uint32_t *fb) {
 	if (kb_open) draw_keyboard(fb);
 }
 
-/* ---- a station's sheet (touched and held): removing it ---- */
+/* ---- a station's sheet (touched and held): renaming or removing it ---- */
 
-#define CARD_W 460
+#define CARD_W 580 // (three buttons across)
 #define CARD_PAD 24
 #define CARD_GAP 18
 
@@ -724,7 +729,7 @@ static void draw_ask(uint32_t *fb) {
 	fill_round(fb, 0, 0, W, H, 0, 0x000000, 153);
 	target(0, 0, W, H, T_SCRIM, 0);
 	if (ask.i < 0 || ask.i >= n_st) return;
-	const char *body = "Remove it from your stations? You can add it again from Add.";
+	const char *body = "Give it a name of your own, or remove it from your stations. You can add it again from Add.";
 	int lines = text_wrap(fb, F20, body, 0, 0, CARD_W - 2 * CARD_PAD, 28, C_DIM, false);
 	int ch = CARD_PAD + 36 + CARD_GAP + lines * 28 + CARD_GAP + BTN_H + CARD_PAD;
 	int x0 = (W - CARD_W) / 2, y0 = (H - ch) / 2;
@@ -732,9 +737,47 @@ static void draw_ask(uint32_t *fb) {
 	target(x0, y0, CARD_W, ch, T_NONE, 0);
 	text(fb, F28, st[ask.i].name, x0 + CARD_PAD, y0 + CARD_PAD + 18, C_TEXT, CARD_W - 2 * CARD_PAD, 0, H);
 	text_wrap(fb, F20, body, x0 + CARD_PAD, y0 + CARD_PAD + 36 + CARD_GAP + 14, CARD_W - 2 * CARD_PAD, 28, C_DIM, true);
-	int by = y0 + ch - CARD_PAD - BTN_H, w2 = button_w("Remove"), w1 = button_w("Cancel");
-	button(fb, x0 + CARD_W - CARD_PAD - w2, by, "Remove", 2, T_ASK, 1);
+	// Rename, the likelier, bottom right with Cancel to its left; Remove apart, bottom left
+	int by = y0 + ch - CARD_PAD - BTN_H, w2 = button_w("Rename"), w1 = button_w("Cancel");
+	button(fb, x0 + CARD_W - CARD_PAD - w2, by, "Rename", 0, T_ASK, 2);
 	button(fb, x0 + CARD_W - CARD_PAD - w2 - 12 - w1, by, "Cancel", 1, T_ASK, 0);
+	button(fb, x0 + CARD_PAD, by, "Remove", 2, T_ASK, 1);
+}
+
+/* ---- Rename ---- */
+
+static int renaming = -1;
+
+static void draw_rename(uint32_t *fb) {
+	back_button(fb, "Radio");
+	header_title(fb, "Rename", BACK_X + BACK_W + 20, 400);
+	if (renaming < 0 || renaming >= n_st) return;
+	struct station *r = &st[renaming];
+	char hint[300];
+	if (field_msg[0]) snprintf(hint, sizeof hint, "%s", field_msg);
+	else if (r->kind == K_TUNER && strcmp(r->name, r->own)) snprintf(hint, sizeof hint, "The tuner calls it %.120s, on %.20s.", r->own, r->value);
+	else if (r->kind == K_TUNER) snprintf(hint, sizeof hint, "From the tuner, on %.20s.", r->value);
+	else snprintf(hint, sizeof hint, "From %.250s", r->value);
+	draw_field(fb, "Save", field[0] ? 0 : 3, hint, field_msg[0] != 0);
+	if (kb_open) draw_keyboard(fb);
+}
+
+static void rename_go(void) {
+	if (renaming < 0 || renaming >= n_st) return;
+	char *a = field;
+	while (*a == ' ') a++;
+	size_t n = strlen(a);
+	while (n && a[n - 1] == ' ') a[--n] = 0;
+	if (!n) { snprintf(field_msg, sizeof field_msg, "A station needs a name."); redraw(); return; }
+	struct station *r = &st[renaming];
+	snprintf(r->name, sizeof r->name, "%s", a);
+	clean(r->name);
+	stations_save();
+	if (renaming == playing && !held) { np_start(r->name); np_title(np_line); } // (Now Playing, under its new name)
+	renaming = -1;
+	screen = S_HOME;
+	pressed = -1;
+	redraw();
 }
 
 static void station_remove(int i) {
@@ -759,6 +802,7 @@ static void draw(uint32_t *fb) {
 	case S_TUNER: draw_tuner(fb); break;
 	case S_SEARCH: draw_search(fb); break;
 	case S_ADDRESS: draw_address(fb); break;
+	case S_RENAME: draw_rename(fb); break;
 	}
 	if (ask.kind) draw_ask(fb);
 }
@@ -784,7 +828,7 @@ static bool scrolls(void) {
 static void tap(struct target *t) {
 	switch (t->id) {
 	case T_BACK:
-		if (screen == S_ADD) go(S_HOME);
+		if (screen == S_ADD || screen == S_RENAME) go(S_HOME);
 		else { if (screen == S_ADDRESS) { probe_cancel(); probing = false; } go(S_ADD); }
 		break;
 	case T_ADD:
@@ -826,11 +870,12 @@ static void tap(struct target *t) {
 		break;
 	}
 	case T_FIELD: kb_open = true; redraw(); break;
-	case T_GO: if (screen == S_SEARCH) search_go(); else address_go(); break;
+	case T_GO: if (screen == S_SEARCH) search_go(); else if (screen == S_RENAME) rename_go(); else address_go(); break;
 	case T_SCRIM: ask.kind = ASK_NONE; redraw(); break;
 	case T_ASK:
 		if (t->arg == 1) station_remove(ask.i);
 		ask.kind = ASK_NONE;
+		if (t->arg == 2 && ask.i >= 0 && ask.i < n_st) { renaming = ask.i; field_open(S_RENAME, st[ask.i].name); }
 		redraw();
 		break;
 	}
