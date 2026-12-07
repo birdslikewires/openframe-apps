@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Radio: telling the interface what's playing, for its Now Playing screen and the note in its
+// status bar. Items go to 127.0.0.1:5555 over UDP, as Shairport Sync sends AirPlay's: a 4-byte
+// type and code, then the data. We say who we are first ("sprt" srce, our manifest's id), then
+// the station (sprt name), that it's live (sprt live), the title (core minm and asar, from the
+// station's "Artist - Title"), a heartbeat every few seconds (ssnc phbt), and ssnc aend as we
+// stop. The interface answers to the address they come from: "sprt" paus as AirPlay starts (we
+// stop for it), and "sprt" play as it ends (we carry on).
+#define _GNU_SOURCE
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include "radio.h"
+
+#define APP_ID "radio" // our manifest's name (radio.app), which the interface checks
+static int fd = -1;
+static struct sockaddr_in to = { .sin_family = AF_INET };
+
+void np_init(void) {
+	fd = socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+	to.sin_port = htons(5555);
+	to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+}
+
+int np_fd(void) { return fd; }
+
+static void send_item(const char *type, const char *code, const char *data) {
+	char m[1024];
+	size_t n = data ? strlen(data) : 0;
+	if (fd < 0 || n > sizeof m - 8) return;
+	memcpy(m, type, 4);
+	memcpy(m + 4, code, 4);
+	if (n) memcpy(m + 8, data, n);
+	sendto(fd, m, 8 + n, MSG_DONTWAIT, (struct sockaddr *)&to, sizeof to);
+}
+
+void np_start(const char *station) {
+	send_item("sprt", "srce", APP_ID);
+	send_item("sprt", "name", station);
+	send_item("sprt", "live", NULL);
+}
+
+// "Artist - Title", as most stations send it, in two; anything else is the title alone
+void np_title(const char *t) {
+	const char *dash = strstr(t, " - ");
+	if (dash && dash > t && dash[3]) {
+		char artist[256];
+		snprintf(artist, sizeof artist, "%.*s", (int)(dash - t) < 255 ? (int)(dash - t) : 255, t);
+		send_item("core", "minm", dash + 3);
+		send_item("core", "asar", artist);
+	} else {
+		send_item("core", "minm", t);
+		send_item("core", "asar", "");
+	}
+}
+
+void np_beat(void) { send_item("ssnc", "phbt", NULL); }
+void np_end(void) { send_item("ssnc", "aend", NULL); }
+
+int np_told(void) {
+	char m[64];
+	int r = 0;
+	ssize_t n;
+	while ((n = recv(fd, m, sizeof m, MSG_DONTWAIT)) >= 0)
+		if (n == 8 && !memcmp(m, "sprt", 4)) r = !memcmp(m + 4, "paus", 4) ? 'p' : !memcmp(m + 4, "play", 4) ? 'r' : r;
+	return r;
+}

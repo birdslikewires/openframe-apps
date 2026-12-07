@@ -1,0 +1,6 @@
+# The compiler and make, Wayland's client library and xdg-shell protocol, FreeType for the text, and ALSA for the sound
+gcc libc6-dev make pkg-config libwayland-dev wayland-protocols libfreetype-dev libasound2-dev
+# FFmpeg's build: its assembler, its source's xz, and GnuTLS and zlib for HTTPS and HTTP's compression
+nasm xz-utils libgnutls28-dev zlib1g-dev
+# Montserrat Medium, the interface's typeface, copied into the package; and python3 to read Lucide's glyph table
+fonts-montserrat python3
