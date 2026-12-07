@@ -1,5 +1,5 @@
 #!/bin/sh
-# SqueezePlay: squeezelite plays and JiveLite is the screen. They start together, squeezelite is started again if it ends, and it stops when JiveLite does (its Quit, say); closing the app stops both.
+# SqueezePlay: squeezelite plays and JiveLite is the screen. They start together, squeezelite is started again if it ends, and it stops when JiveLite does; closing the app stops both.
 D=/usr/lib/ofapp-squeezeplay
 S="$HOME/.jivelite/userpath/settings"
 mkdir -p "$S"

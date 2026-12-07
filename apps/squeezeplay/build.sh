@@ -15,6 +15,9 @@ fetch squeezelite "$SQUEEZELITE" "$SQUEEZELITE_SHA256"
 # power-on.patch: with the player off, a touch on JiveLite's screensaver shows its power button (as on a Squeezebox Touch), which only happens where JiveLite knows there's a touch screen. On a desktop it assumes there isn't, so the touch was taken and nothing came of it, leaving only a keyboard's power key or the server to turn the player on again.
 patch -d jivelite -p1 < "$RECIPE/power-on.patch"
 
+# No Quit on its home menu: the interface opens and closes apps (Close, on the tile's sheet), and as the app chosen to open at startup it's reopened whenever it ends, so its own Quit only seemed to start it again. JiveLite finds its applets by their folders, so it's left out by removing that.
+rm -r jivelite/share/jive/applets/Quit
+
 # The upstream Makefiles run without this build's own settings in their environment (JiveLite's would take SOURCES, which is where the source goes here, as its list of files).
 umake() { env -u SOURCES -u DESTDIR -u APPDIR -u SHAREDIR -u DOCDIR make "$@"; }
 
