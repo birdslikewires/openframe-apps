@@ -88,6 +88,7 @@ struct station {
 	char hint[512];  // where its logo is, if the directory said as it was added (not kept: it's only for finding the logo)
 	uint32_t *thumb; // its logo, as its card shows it, once read
 	bool thumb_tried;
+	int slot;        // its place in the grid, row by row, three a row (gaps stay gaps, as on the home screen)
 	bool placed;     // where its card's drawn (ax, ay: in the list, before scrolling), moving to where it belongs
 	double ax, ay;
 };
@@ -100,10 +101,10 @@ static void stations_save(void) {
 	snprintf(tmp, sizeof tmp, "%s.new", p);
 	FILE *f = fopen(tmp, "w");
 	if (!f) return;
-	fprintf(f, "# Radio's stations, in order: tuner<TAB>name<TAB>channel<TAB>address<TAB>the tuner's name for it, or web<TAB>name<TAB>address\n");
+	fprintf(f, "# Radio's stations: tuner<TAB>name<TAB>channel<TAB>address<TAB>the tuner's name for it<TAB>place, or web<TAB>name<TAB>address<TAB>place (places count along the rows from 0)\n");
 	for (int i = 0; i < n_st; i++) {
-		if (st[i].kind == K_TUNER) fprintf(f, "tuner\t%s\t%s\t%s\t%s\n", st[i].name, st[i].value, st[i].base, st[i].own);
-		else fprintf(f, "web\t%s\t%s\n", st[i].name, st[i].value);
+		if (st[i].kind == K_TUNER) fprintf(f, "tuner\t%s\t%s\t%s\t%s\t%d\n", st[i].name, st[i].value, st[i].base, st[i].own, st[i].slot);
+		else fprintf(f, "web\t%s\t%s\t%d\n", st[i].name, st[i].value, st[i].slot);
 	}
 	if (fflush(f) == 0 && fsync(fileno(f)) == 0 && fclose(f) == 0) rename(tmp, p);
 	else unlink(tmp);
@@ -112,13 +113,27 @@ static void stations_save(void) {
 // (tabs and line ends out of a name or address: the file's a line each)
 static void clean(char *s) { for (; *s; s++) if (*s == '\t' || *s == '\n' || *s == '\r') *s = ' '; }
 
+#define SLOTS_MAX 999
+
+static int station_at(int k) {
+	for (int i = 0; i < n_st; i++) if (st[i].slot == k) return i;
+	return -1;
+}
+static int slot_free(void) { // the first place empty
+	int k = 0;
+	while (k < SLOTS_MAX && station_at(k) >= 0) k++;
+	return k;
+}
+
 static int station_add(int kind, const char *name, const char *value, const char *base) {
 	struct station *ns = realloc(st, (size_t)(n_st + 1) * sizeof *st);
 	if (!ns) return -1;
 	st = ns;
+	int k = slot_free();
 	struct station *s = &st[n_st];
 	memset(s, 0, sizeof *s);
 	s->kind = kind;
+	s->slot = k;
 	snprintf(s->name, sizeof s->name, "%s", name);
 	snprintf(s->value, sizeof s->value, "%s", value);
 	snprintf(s->base, sizeof s->base, "%s", base ? base : "");
@@ -136,15 +151,25 @@ static void stations_load(void) {
 	while (fgets(line, sizeof line, f)) {
 		line[strcspn(line, "\n")] = 0;
 		if (line[0] == '#' || !line[0]) continue;
-		char *f1 = strtok(line, "\t"), *f2 = strtok(NULL, "\t"), *f3 = strtok(NULL, "\t"), *f4 = strtok(NULL, "\t"), *f5 = strtok(NULL, "\t");
+		char *f1 = strtok(line, "\t"), *f2 = strtok(NULL, "\t"), *f3 = strtok(NULL, "\t"), *f4 = strtok(NULL, "\t"), *f5 = strtok(NULL, "\t"), *f6 = strtok(NULL, "\t");
 		if (!f1 || !f2 || !f3) continue;
+		int i = -1;
+		const char *place = NULL;
 		if (!strcmp(f1, "tuner")) {
-			int i = station_add(K_TUNER, f2, f3, f4);
+			i = station_add(K_TUNER, f2, f3, f4);
 			if (i >= 0 && f5) snprintf(st[i].own, sizeof st[i].own, "%s", f5);
+			place = f6;
 		}
-		else if (!strcmp(f1, "web")) station_add(K_WEB, f2, f3, NULL);
+		else if (!strcmp(f1, "web")) { i = station_add(K_WEB, f2, f3, NULL); place = f4; }
+		if (i < 0) continue;
+		// its place, if it has one and it's not taken (else, after, the first empty)
+		char *e;
+		long k = place ? strtol(place, &e, 10) : -1;
+		st[i].slot = -1;
+		if (place && !*e && k >= 0 && k < SLOTS_MAX && station_at((int)k) < 0) st[i].slot = (int)k;
 	}
 	fclose(f);
+	for (int i = 0; i < n_st; i++) if (st[i].slot < 0) st[i].slot = slot_free();
 }
 
 static int find_station(int kind, const char *value) {
@@ -489,7 +514,7 @@ static struct {
 	double gx, gy;      // where the finger has it
 	double fx, fy;      // the finger
 	double x0, y0;      // where the finger lifted it
-	int to;             // where it would go
+	int to;             // the place it would go
 	uint64_t still_at;  // held still till then, unmoved: its sheet instead
 } lift = { .i = -1 };
 static bool cards_moving;
@@ -499,29 +524,25 @@ static void cell_xy(int k, double *x, double *y) {
 	*y = TOP + (k / COLS) * (CARD_H + GAP);
 }
 
-// Where a station's card goes: its place, or, while one's lifted, the others closed up round the place it would go
-static int slot_of(int i) {
-	if (lift.i < 0) return i;
-	if (i == lift.i) return lift.to;
-	int k = i > lift.i ? i - 1 : i;
-	return k >= lift.to ? k + 1 : k;
+static int rows_used(void) { // down to the last row with a station in it
+	int m = -1;
+	for (int i = 0; i < n_st; i++) if (st[i].slot > m) m = st[i].slot;
+	return m / COLS + 1;
 }
 
-static void station_move(int from, int to) {
-	if (from == to || from < 0 || to < 0 || from >= n_st || to >= n_st) return;
-	struct station t = st[from];
-	if (from < to) memmove(&st[from], &st[from + 1], (size_t)(to - from) * sizeof *st);
-	else memmove(&st[to + 1], &st[to], (size_t)(from - to) * sizeof *st);
-	st[to] = t;
-	if (playing == from) playing = to;
-	else if (from < playing && playing <= to) playing--;
-	else if (to <= playing && playing < from) playing++;
+// Put down in a place: swapped with what's there, so nothing else moves
+static void station_place(int i, int to) {
+	if (i < 0 || i >= n_st || to < 0 || to >= SLOTS_MAX || st[i].slot == to) return;
+	int o = station_at(to);
+	if (o >= 0) st[o].slot = st[i].slot;
+	st[i].slot = to;
 	stations_save();
 }
 
-static void draw_card(uint32_t *fb, int i, int x, int y, bool up) {
+// (up: the lifted copy; lit: the one it would swap with)
+static void draw_card(uint32_t *fb, int i, int x, int y, bool up, bool lit) {
 	struct station *s = &st[i];
-	bool on = i == playing && !held, p = !up && is_pressed(T_STATION, i);
+	bool on = i == playing && !held, p = lit || (!up && is_pressed(T_STATION, i));
 	int r = radius(CARD_H), ct = up ? 0 : CLIP_TOP;
 	if (on) {
 		fill_round(fb, x, y, CARD_W3, CARD_H, r, C_ACCENT, 255);
@@ -550,7 +571,7 @@ static void draw_card(uint32_t *fb, int i, int x, int y, bool up) {
 
 static void draw_home(uint32_t *fb) {
 	struct scroller *s = &sc[S_HOME];
-	int rows = (n_st + COLS - 1) / COLS;
+	int rows = rows_used() + (lift.i >= 0 && lift.moved); // (lifted: a row more, to put it in)
 	sc_limit(s, rows * (CARD_H + GAP) + FOOT, H - TOP);
 	cards_moving = false;
 	if (lift.i >= 0 && lift.moved) {
@@ -562,14 +583,21 @@ static void draw_home(uint32_t *fb) {
 		double cx = lift.fx - lift.gx + CARD_W3 / 2.0, cy = lift.fy - lift.gy + CARD_H / 2.0 + s->pos;
 		int col = (int)((cx - MARGIN + GAP / 2.0) / (CARD_W3 + GAP)), row = (int)floor((cy - TOP + GAP / 2.0) / (CARD_H + GAP));
 		col = col < 0 ? 0 : col >= COLS ? COLS - 1 : col;
-		int to = row < 0 ? col : row * COLS + col;
-		lift.to = to >= n_st ? n_st - 1 : to;
+		row = row < 0 ? 0 : row >= rows ? rows - 1 : row;
+		lift.to = row * COLS + col;
 	}
 	int off = (int)sc_pos(s);
+	int over = lift.i >= 0 && lift.moved ? station_at(lift.to) : -1; // what it would swap with
+	if (lift.i >= 0 && lift.moved && (over < 0 || over == lift.i)) { // an empty place (or its own): lit
+		double tx, ty;
+		cell_xy(lift.to, &tx, &ty);
+		int x = (int)tx, y = (int)ty - off;
+		if (y < H && y + CARD_H > CLIP_TOP) fill_round(fb, x, y, CARD_W3, CARD_H, radius(CARD_H), C_PRESSED_CARD, 255);
+	}
 	for (int i = 0; i < n_st; i++) {
 		struct station *c = &st[i];
 		double tx, ty;
-		cell_xy(slot_of(i), &tx, &ty);
+		cell_xy(c->slot, &tx, &ty);
 		if (!c->placed) { c->ax = tx; c->ay = ty; c->placed = true; }
 		else if (i != lift.i) { // (eased there: the others moving aside, or one put down settling)
 			c->ax += (tx - c->ax) * 0.3;
@@ -577,14 +605,14 @@ static void draw_home(uint32_t *fb) {
 			if (fabs(tx - c->ax) < 0.5 && fabs(ty - c->ay) < 0.5) { c->ax = tx; c->ay = ty; }
 			else cards_moving = true;
 		}
-		if (i == lift.i) { // its place, waiting for it
+		if (i == lift.i) { // where it was, faded (unless it's going back there)
 			int x = (int)tx, y = (int)ty - off;
-			if (y < H && y + CARD_H > CLIP_TOP) fill_round(fb, x, y, CARD_W3, CARD_H, radius(CARD_H), C_PRESSED_CARD, 255);
+			if (lift.to != c->slot && y < H && y + CARD_H > CLIP_TOP) fill_round(fb, x, y, CARD_W3, CARD_H, radius(CARD_H), C_CARD, 90);
 			continue;
 		}
 		int x = (int)lround(c->ax), y = (int)lround(c->ay) - off;
 		if (y > H || y + CARD_H < CLIP_TOP) continue;
-		draw_card(fb, i, x, y, false);
+		draw_card(fb, i, x, y, false, i == over);
 		int y0 = y < CLIP_TOP ? CLIP_TOP : y; // (cut at the header, which is drawn over it anyway)
 		if (lift.i < 0) target(x, y0, CARD_W3, y + CARD_H - y0, T_STATION, i);
 	}
@@ -594,7 +622,7 @@ static void draw_home(uint32_t *fb) {
 	int right = HEAD_R;
 	right -= button(fb, right - button_w("Add"), HEAD_Y, "Add", playing >= 0 ? 1 : 0, T_ADD, 0) + 20;
 	if (playing >= 0 && !held) button(fb, right - button_w("Stop"), HEAD_Y, "Stop", 0, T_STOP, 0);
-	if (lift.i >= 0) draw_card(fb, lift.i, (int)lround(lift.fx - lift.gx), (int)lround(lift.fy - lift.gy), true); // (over everything, the header too)
+	if (lift.i >= 0) draw_card(fb, lift.i, (int)lround(lift.fx - lift.gx), (int)lround(lift.fy - lift.gy), true, false); // (over everything, the header too)
 	if (!n_st) {
 		icon(fb, ICON40, "boom-box", W / 2 - 20, 190, C_DIM);
 		const char *t = "No stations yet";
@@ -885,12 +913,17 @@ static void probe_news(void) {
 		h = h ? h + 3 : field;
 		snprintf(name, sizeof name, "%.*s", (int)strcspn(h, "/:?"), h);
 	}
-	station_add(K_WEB, name, field, NULL);
+	int ni = station_add(K_WEB, name, field, NULL);
 	stations_save();
 	logo_start();
 	screen = S_HOME;
 	pressed = -1;
-	sc_anim(&sc[S_HOME], sc[S_HOME].max + CARD_H + GAP, 400); // (down to it, at the end)
+	if (ni >= 0) { // (to it, if it's below what shows)
+		double x, y, p = sc[S_HOME].pos;
+		cell_xy(st[ni].slot, &x, &y);
+		if (y + CARD_H > p + H - FOOT) sc_anim(&sc[S_HOME], y + CARD_H + GAP + FOOT - H, 400);
+		else if (y < p + TOP) sc_anim(&sc[S_HOME], y - TOP, 400);
+	}
 	redraw();
 }
 
@@ -1106,7 +1139,7 @@ static void pointer(const struct pointer_ev *e) {
 			st[i].ax = lift.fx - lift.gx;
 			st[i].ay = lift.fy - lift.gy + sc_pos(&sc[S_HOME]);
 			lift.i = -1;
-			station_move(i, lift.to);
+			station_place(i, lift.to);
 		} else { // let go without moving: its sheet
 			lift.i = -1;
 			ask.kind = ASK_STATION;
@@ -1255,8 +1288,9 @@ int main(int argc, char **argv) {
 			if (touch.down && pressed >= 0 && pressed < n_targets && targets[pressed].id == T_STATION) {
 				int i = targets[pressed].arg;
 				double cx, cy;
-				cell_xy(i, &cx, &cy);
-				lift.i = lift.to = i;
+				cell_xy(st[i].slot, &cx, &cy);
+				lift.i = i;
+				lift.to = st[i].slot;
 				lift.moved = false;
 				lift.gx = touch.x - cx;
 				lift.gy = touch.y - (cy - sc_pos(&sc[S_HOME]));
