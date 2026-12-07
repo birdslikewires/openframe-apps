@@ -88,6 +88,7 @@ struct station {
 	char hint[512];  // where its logo is, if the directory said as it was added (not kept: it's only for finding the logo)
 	uint32_t *thumb; // its logo, as its card shows it, once read
 	bool thumb_tried;
+	bool first;      // played as Radio opens (one at most), with Now Playing shown
 	int slot;        // its place in the grid, row by row, three a row (gaps stay gaps, as on the home screen)
 	bool placed;     // where its card's drawn (ax, ay: in the list, before scrolling), moving to where it belongs
 	double ax, ay;
@@ -101,10 +102,10 @@ static void stations_save(void) {
 	snprintf(tmp, sizeof tmp, "%s.new", p);
 	FILE *f = fopen(tmp, "w");
 	if (!f) return;
-	fprintf(f, "# Radio's stations: tuner<TAB>name<TAB>channel<TAB>address<TAB>the tuner's name for it<TAB>place, or web<TAB>name<TAB>address<TAB>place (places count along the rows from 0)\n");
+	fprintf(f, "# Radio's stations: tuner<TAB>name<TAB>channel<TAB>address<TAB>the tuner's name for it<TAB>place, or web<TAB>name<TAB>address<TAB>place (places count along the rows from 0), then <TAB>first for the one played as Radio opens\n");
 	for (int i = 0; i < n_st; i++) {
-		if (st[i].kind == K_TUNER) fprintf(f, "tuner\t%s\t%s\t%s\t%s\t%d\n", st[i].name, st[i].value, st[i].base, st[i].own, st[i].slot);
-		else fprintf(f, "web\t%s\t%s\t%d\n", st[i].name, st[i].value, st[i].slot);
+		if (st[i].kind == K_TUNER) fprintf(f, "tuner\t%s\t%s\t%s\t%s\t%d%s\n", st[i].name, st[i].value, st[i].base, st[i].own, st[i].slot, st[i].first ? "\tfirst" : "");
+		else fprintf(f, "web\t%s\t%s\t%d%s\n", st[i].name, st[i].value, st[i].slot, st[i].first ? "\tfirst" : "");
 	}
 	if (fflush(f) == 0 && fsync(fileno(f)) == 0 && fclose(f) == 0) rename(tmp, p);
 	else unlink(tmp);
@@ -151,17 +152,20 @@ static void stations_load(void) {
 	while (fgets(line, sizeof line, f)) {
 		line[strcspn(line, "\n")] = 0;
 		if (line[0] == '#' || !line[0]) continue;
-		char *f1 = strtok(line, "\t"), *f2 = strtok(NULL, "\t"), *f3 = strtok(NULL, "\t"), *f4 = strtok(NULL, "\t"), *f5 = strtok(NULL, "\t"), *f6 = strtok(NULL, "\t");
+		char *f1 = strtok(line, "\t"), *f2 = strtok(NULL, "\t"), *f3 = strtok(NULL, "\t"), *f4 = strtok(NULL, "\t"), *f5 = strtok(NULL, "\t"), *f6 = strtok(NULL, "\t"), *f7 = strtok(NULL, "\t");
 		if (!f1 || !f2 || !f3) continue;
 		int i = -1;
-		const char *place = NULL;
+		const char *place = NULL, *first = NULL;
 		if (!strcmp(f1, "tuner")) {
 			i = station_add(K_TUNER, f2, f3, f4);
 			if (i >= 0 && f5) snprintf(st[i].own, sizeof st[i].own, "%s", f5);
 			place = f6;
+			first = f7;
 		}
-		else if (!strcmp(f1, "web")) { i = station_add(K_WEB, f2, f3, NULL); place = f4; }
+		else if (!strcmp(f1, "web")) { i = station_add(K_WEB, f2, f3, NULL); place = f4; first = f5; }
 		if (i < 0) continue;
+		st[i].first = first && !strcmp(first, "first");
+		for (int j = 0; st[i].first && j < i; j++) st[j].first = false; // (one at most: the last)
 		// its place, if it has one and it's not taken (else, after, the first empty)
 		char *e;
 		long k = place ? strtol(place, &e, 10) : -1;
@@ -371,7 +375,7 @@ static void sc_limit(struct scroller *s, double content_h, double view_h) {
 
 /* ---- what's touched: the targets the last frame drew ---- */
 
-enum { T_NONE, T_BACK, T_ADD, T_STOP, T_STATION, T_FROM_TUNER, T_FROM_SEARCH, T_FROM_ADDRESS, T_CHANNEL, T_FOUND, T_FIELD, T_GO, T_KB, T_SCRIM, T_ASK };
+enum { T_NONE, T_BACK, T_ADD, T_STOP, T_STATION, T_FROM_TUNER, T_FROM_SEARCH, T_FROM_ADDRESS, T_CHANNEL, T_FOUND, T_FIELD, T_GO, T_KB, T_SCRIM, T_ASK, T_FIRST };
 struct target { int x, y, w, h, id, arg; };
 static struct target targets[256];
 static int n_targets;
@@ -450,21 +454,33 @@ static void np_station(int i) {
 	logo_seen = atomic_load(&logo_made);
 }
 
+static bool station_url(int i, char *url, size_t n) {
+	struct station *s = &st[i];
+	if (s->kind == K_TUNER) {
+		// its streams are on port 5004 of its address (its base URL, without a port of its own)
+		const char *base = tuner.found ? tuner.base : s->base;
+		if (strncmp(base, "http://", 7)) return false;
+		int host = (int)strcspn(base + 7, ":/");
+		snprintf(url, n, "http://%.*s:5004/auto/v%s", host, base + 7, s->value);
+	} else {
+		snprintf(url, n, "%s", s->value);
+	}
+	return true;
+}
+
+// The first station, played as Radio opens: tried again for a while if it fails, as at startup the network may not be up yet (Now Playing showing it meanwhile)
+static uint64_t tries_until, retry_at;
+#define FIRST_TRIES_MS 90000
+#define RETRY_MS 3000
+
 static void play(int i) {
 	if (i < 0 || i >= n_st) return;
 	struct station *s = &st[i];
 	char url[700];
-	if (s->kind == K_TUNER) {
-		// its streams are on port 5004 of its address (its base URL, without a port of its own)
-		const char *base = tuner.found ? tuner.base : s->base;
-		if (strncmp(base, "http://", 7)) return;
-		int host = (int)strcspn(base + 7, ":/");
-		snprintf(url, sizeof url, "http://%.*s:5004/auto/v%s", host, base + 7, s->value);
-	} else {
-		snprintf(url, sizeof url, "%s", s->value);
-	}
+	if (!station_url(i, url, sizeof url)) return;
 	playing = i;
 	held = false;
+	retry_at = 0;
 	np_line[0] = 0;
 	player_play(url, s->kind == K_TUNER);
 	np_station(i);
@@ -473,6 +489,7 @@ static void play(int i) {
 }
 
 static void stop(void) {
+	tries_until = retry_at = 0;
 	if (playing < 0) return;
 	player_stop();
 	if (!held) np_end();
@@ -487,7 +504,10 @@ static void player_news(void) {
 	int s = player_state();
 	if (player_title(np_line, sizeof np_line, &title_seen) && playing >= 0 && !held) np_title(np_line);
 	if (s != last_state) {
-		if (s == P_FAILED && playing >= 0 && !held) np_end(); // (nothing playing: Now Playing goes)
+		if (s == P_FAILED && playing >= 0 && !held) {
+			if (now_ms() < tries_until) retry_at = now_ms() + RETRY_MS; // (the first station, as Radio opened: again in a moment)
+			else np_end(); // (nothing playing: Now Playing goes)
+		}
 		last_state = s;
 	}
 	redraw();
@@ -500,7 +520,7 @@ static const char *station_line(int i, uint32_t *c) {
 	if (i == playing) {
 		if (held) return "Stopped for AirPlay";
 		int s = player_state();
-		if (s == P_CONNECTING) return "Connecting...";
+		if (s == P_CONNECTING || (s == P_FAILED && retry_at)) return "Connecting...";
 		if (s == P_FAILED) { *c = C_WARN; return player_error()[0] ? player_error() : "We couldn't play this station."; }
 		if (s == P_PLAYING) { if (np_line[0]) { *c = C_TEXT; return np_line; } return "Playing"; }
 	}
@@ -938,6 +958,14 @@ static void draw_address(uint32_t *fb) {
 /* ---- a station's sheet (touched and held): renaming or removing it ---- */
 
 #define CARD_W 580 // (three buttons across)
+#define SW_W 72     // a switch, as the interface's are
+#define SW_H 38
+
+static void draw_switch(uint32_t *fb, int x, int y, bool on) {
+	fill_round(fb, x, y, SW_W, SW_H, SW_H / 2, on ? C_ACCENT : 0x2f3237, 255); // (off, as the interface's switches are on a card)
+	int k = SW_H - 8;
+	fill_round(fb, on ? x + SW_W - 4 - k : x + 4, y + 4, k, k, k / 2, 0xffffff, 255);
+}
 #define CARD_PAD 24
 #define CARD_GAP 18
 
@@ -951,12 +979,21 @@ static void draw_ask(uint32_t *fb) {
 	if (a->kind == K_TUNER) snprintf(body, sizeof body, "From the tuner, on %s.", a->value);
 	else snprintf(body, sizeof body, "From %s", a->value);
 	int lines = text_wrap(fb, F20, body, 0, 0, CARD_W - 2 * CARD_PAD, 28, C_DIM, false);
-	int ch = CARD_PAD + 36 + CARD_GAP + lines * 28 + CARD_GAP + BTN_H + CARD_PAD;
+	// then a switch: played as Radio opens, with a note under it (as the interface's own sheet has Open at startup)
+	const char *note = "With Radio set to open at startup too, we'll start up playing this station.";
+	int nw = CARD_W - 2 * CARD_PAD - SW_W - 24, nl = text_wrap(fb, F14, note, 0, 0, nw, 20, C_DIM, false);
+	int rh = 28 + 4 + nl * 20;
+	int ch = CARD_PAD + 36 + CARD_GAP + lines * 28 + CARD_GAP + rh + CARD_GAP + BTN_H + CARD_PAD;
 	int x0 = (W - CARD_W) / 2, y0 = (H - ch) / 2;
 	fill_round(fb, x0, y0, CARD_W, ch, 18, C_CARD, 255);
 	target(x0, y0, CARD_W, ch, T_NONE, 0);
 	text(fb, F28, st[ask.i].name, x0 + CARD_PAD, y0 + CARD_PAD + 18, C_TEXT, CARD_W - 2 * CARD_PAD, 0, H);
 	text_wrap(fb, F20, body, x0 + CARD_PAD, y0 + CARD_PAD + 36 + CARD_GAP + 14, CARD_W - 2 * CARD_PAD, 28, C_DIM, true);
+	int ry = y0 + CARD_PAD + 36 + CARD_GAP + lines * 28 + CARD_GAP;
+	text(fb, F20, "Play when Radio opens", x0 + CARD_PAD, ry + 14, C_TEXT, nw, 0, H);
+	text_wrap(fb, F14, note, x0 + CARD_PAD, ry + 28 + 4 + 10, nw, 20, C_DIM, true);
+	draw_switch(fb, x0 + CARD_W - CARD_PAD - SW_W, ry + (rh - SW_H) / 2, a->first);
+	target(x0, ry - CARD_GAP / 2, CARD_W, rh + CARD_GAP, T_FIRST, 0); // (the whole row)
 	// Rename, the likelier, bottom right with Cancel to its left; Remove apart, bottom left
 	int by = y0 + ch - CARD_PAD - BTN_H, w2 = button_w("Rename"), w1 = button_w("Cancel");
 	button(fb, x0 + CARD_W - CARD_PAD - w2, by, "Rename", 0, T_ASK, 2);
@@ -1095,6 +1132,16 @@ static void tap(struct target *t) {
 	case T_FIELD: kb_open = true; redraw(); break;
 	case T_GO: if (screen == S_SEARCH) search_go(); else if (screen == S_RENAME) rename_go(); else address_go(); break;
 	case T_SCRIM: ask.kind = ASK_NONE; redraw(); break;
+	case T_FIRST: // (one at most: on here, it's off on any other)
+		if (ask.i < 0 || ask.i >= n_st) break;
+		{
+			bool on = !st[ask.i].first;
+			for (int i = 0; i < n_st; i++) st[i].first = false;
+			st[ask.i].first = on;
+		}
+		stations_save();
+		redraw();
+		break;
 	case T_ASK:
 		if (t->arg == 1) station_remove(ask.i);
 		ask.kind = ASK_NONE;
@@ -1215,6 +1262,12 @@ int main(int argc, char **argv) {
 	np_init();
 	disc_start();
 	logo_start();
+	for (int i = 0; i < n_st; i++)
+		if (st[i].first) { // its station, at once, and Now Playing showing it
+			play(i);
+			if (playing == i) { np_show(); tries_until = now_ms() + FIRST_TRIES_MS; }
+			break;
+		}
 	for (;;) {
 		if (need_frame && wl_frame_due()) {
 			uint32_t *fb = wl_frame_begin();
@@ -1232,6 +1285,7 @@ int main(int argc, char **argv) {
 		if (lift.still_at) { int t = lift.still_at > now ? (int)(lift.still_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
 		if (kb_repeat_at) { int t = kb_repeat_at > now ? (int)(kb_repeat_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
 		if (playing >= 0 && !held) { int t = beat_at > now ? (int)(beat_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
+		if (retry_at) { int t = retry_at > now ? (int)(retry_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
 		wl_before_poll();
 		struct pollfd p[4] = { { wl_fd(), POLLIN, 0 }, { wake_fd, POLLIN, 0 }, { sfd, POLLIN, 0 }, { np_fd(), POLLIN, 0 } };
 		if (poll(p, 4, timeout) < 0 && errno != EINTR) p[0].revents = 0;
@@ -1280,7 +1334,12 @@ int main(int argc, char **argv) {
 		now = now_ms();
 		if (playing >= 0 && !held && now >= beat_at) {
 			beat_at = now + 5000;
-			if (player_state() != P_FAILED) np_beat();
+			if (player_state() != P_FAILED || retry_at) np_beat();
+		}
+		if (retry_at && now >= retry_at) { // the first station again, the network up by now perhaps (and the tuner's address found, if it's moved)
+			retry_at = 0;
+			char url[700];
+			if (playing >= 0 && !held && player_state() == P_FAILED && station_url(playing, url, sizeof url)) player_play(url, st[playing].kind == K_TUNER);
 		}
 		if (touch.hold_at && now >= touch.hold_at) { // held on a station: it's lifted, to move it (or, held still, its sheet)
 			touch.hold_at = 0;

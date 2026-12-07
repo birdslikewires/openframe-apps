@@ -65,6 +65,7 @@ int np_fd(void);
 void np_start(const char *station);      // our session starts (or another station's chosen)
 void np_title(const char *title);        // "Artist - Title", or "" for none
 void np_beat(void);                      // every few seconds while playing
+void np_show(void);                      // Now Playing shown, over everything, till a touch
 void np_end(void);                       // we've stopped
 bool np_picture(const char *path);       // the station's logo, a PNG file, as its artwork; false if there's none
 

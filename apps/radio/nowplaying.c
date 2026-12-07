@@ -84,6 +84,9 @@ void np_title(const char *t) {
 	}
 }
 
+// Now Playing shown, as Radio opens playing its first station (only ours, while it's what's playing)
+void np_show(void) { send_item("sprt", "show", NULL); }
+
 void np_beat(void) { send_item("ssnc", "phbt", NULL); }
 void np_end(void) { send_item("ssnc", "aend", NULL); }
 
