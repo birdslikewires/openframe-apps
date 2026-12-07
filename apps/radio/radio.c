@@ -72,6 +72,8 @@ static void poke(void) {
 #define CARD_W3 ((W - 2 * MARGIN - (COLS - 1) * GAP) / COLS)
 #define THUMB 52    // its logo, at its left
 #define THUMB_R 10
+#define RING_W 3     // the ring round the logo of the station played as Radio opens, as the interface's round the startup app
+#define RING_PAD 2
 #define ROW_H 64    // a row in a list to choose from
 #define FOOT 35     // the strip at the bottom, which is the interface's home pill's
 #define FIELD_MAX 500 // what can be typed: a search, or an address
@@ -564,13 +566,19 @@ static void draw_card(uint32_t *fb, int i, int x, int y, bool up, bool lit) {
 	struct station *s = &st[i];
 	bool on = i == playing && !held, p = lit || (!up && is_pressed(T_STATION, i));
 	int r = radius(CARD_H), ct = up ? 0 : CLIP_TOP;
+	uint32_t bg = on ? (p ? C_PRESSED_CARD : C_CARD) : up ? C_GREY : p ? C_PRESSED_CARD : C_CARD;
 	if (on) {
 		fill_round(fb, x, y, CARD_W3, CARD_H, r, C_ACCENT, 255);
-		fill_round(fb, x + 2, y + 2, CARD_W3 - 4, CARD_H - 4, r - 2, p ? C_PRESSED_CARD : C_CARD, 255);
+		fill_round(fb, x + 2, y + 2, CARD_W3 - 4, CARD_H - 4, r - 2, bg, 255);
 	} else {
-		fill_round(fb, x, y, CARD_W3, CARD_H, r, up ? C_GREY : p ? C_PRESSED_CARD : C_CARD, 255);
+		fill_round(fb, x, y, CARD_W3, CARD_H, r, bg, 255);
 	}
 	int lx = x + (CARD_H - THUMB) / 2, ly = y + (CARD_H - THUMB) / 2;
+	if (s->first) { // played as Radio opens: an accent ring round its logo, 2 px out, as the interface marks the app that opens at startup
+		int o = RING_PAD + RING_W;
+		fill_round(fb, lx - o, ly - o, THUMB + 2 * o, THUMB + 2 * o, THUMB_R + o, C_ACCENT, 255);
+		fill_round(fb, lx - RING_PAD, ly - RING_PAD, THUMB + 2 * RING_PAD, THUMB + 2 * RING_PAD, THUMB_R + RING_PAD, bg, 255);
+	}
 	if (!s->thumb && !s->thumb_tried) {
 		char path[300];
 		logo_path(s, path, sizeof path);
@@ -979,10 +987,8 @@ static void draw_ask(uint32_t *fb) {
 	if (a->kind == K_TUNER) snprintf(body, sizeof body, "From the tuner, on %s.", a->value);
 	else snprintf(body, sizeof body, "From %s", a->value);
 	int lines = text_wrap(fb, F20, body, 0, 0, CARD_W - 2 * CARD_PAD, 28, C_DIM, false);
-	// then a switch: played as Radio opens, with a note under it (as the interface's own sheet has Open at startup)
-	const char *note = "With Radio set to open at startup too, we'll start up playing this station.";
-	int nw = CARD_W - 2 * CARD_PAD - SW_W - 24, nl = text_wrap(fb, F14, note, 0, 0, nw, 20, C_DIM, false);
-	int rh = 28 + 4 + nl * 20;
+	// then a switch: played as Radio opens (as the interface's own sheet has Open at startup)
+	int nw = CARD_W - 2 * CARD_PAD - SW_W - 24, rh = SW_H;
 	int ch = CARD_PAD + 36 + CARD_GAP + lines * 28 + CARD_GAP + rh + CARD_GAP + BTN_H + CARD_PAD;
 	int x0 = (W - CARD_W) / 2, y0 = (H - ch) / 2;
 	fill_round(fb, x0, y0, CARD_W, ch, 18, C_CARD, 255);
@@ -990,8 +996,7 @@ static void draw_ask(uint32_t *fb) {
 	text(fb, F28, st[ask.i].name, x0 + CARD_PAD, y0 + CARD_PAD + 18, C_TEXT, CARD_W - 2 * CARD_PAD, 0, H);
 	text_wrap(fb, F20, body, x0 + CARD_PAD, y0 + CARD_PAD + 36 + CARD_GAP + 14, CARD_W - 2 * CARD_PAD, 28, C_DIM, true);
 	int ry = y0 + CARD_PAD + 36 + CARD_GAP + lines * 28 + CARD_GAP;
-	text(fb, F20, "Play when Radio opens", x0 + CARD_PAD, ry + 14, C_TEXT, nw, 0, H);
-	text_wrap(fb, F14, note, x0 + CARD_PAD, ry + 28 + 4 + 10, nw, 20, C_DIM, true);
+	text(fb, F20, "Play when Radio opens", x0 + CARD_PAD, ry + rh / 2, C_TEXT, nw, 0, H);
 	draw_switch(fb, x0 + CARD_W - CARD_PAD - SW_W, ry + (rh - SW_H) / 2, a->first);
 	target(x0, ry - CARD_GAP / 2, CARD_W, rh + CARD_GAP, T_FIRST, 0); // (the whole row)
 	// Rename, the likelier, bottom right with Cancel to its left; Remove apart, bottom left
