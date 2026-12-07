@@ -150,7 +150,9 @@ enum { T_NONE, T_BACK, T_ALBUM, T_PHOTO, T_IMPORT, T_EXPORT, T_PICK, T_DO_ALL, T
 struct target { int x, y, w, h, id, arg; };
 static struct target targets[256];
 static int n_targets;
-static int pressed = -1; // index into targets
+static int pressed = -1; // index into targets, as it was touched (-1: nothing pressed)
+static struct target press; // what that was: the frame's targets are made again as it's drawn, so it's known by this, not by where it was in them
+
 
 static void target(int x, int y, int w, int h, int id, int arg) {
 	if (n_targets < 256 && h > 0) targets[n_targets++] = (struct target){ x, y, w, h, id, arg };
@@ -162,7 +164,7 @@ static int hit(double x, double y) {
 	}
 	return -1;
 }
-static bool is_pressed(int id, int arg) { return pressed >= 0 && pressed < n_targets && targets[pressed].id == id && targets[pressed].arg == arg; }
+static bool is_pressed(int id, int arg) { return pressed >= 0 && press.id == id && press.arg == arg; }
 
 /* ---- drawing pieces ---- */
 
@@ -1572,6 +1574,7 @@ static void pointer(const struct pointer_ev *e) {
 		touch.nv = 0;
 		if (scrolls()) { sc[screen].pos = sc_pos(&sc[screen]); sc[screen].anim.on = false; touch.start_pos = sc[screen].pos; }
 		pressed = hit(x, y);
+		if (pressed >= 0) press = targets[pressed];
 		if (pressed >= 0 && targets[pressed].id == T_TOGGLE) pressed = -1; // (no highlight over a photo)
 		if (pressed >= 0 && targets[pressed].id == T_KB) kb_down(targets[pressed].arg);
 		touch.hold_at = pressed >= 0 && targets[pressed].id == T_ALBUM && targets[pressed].arg >= 0 && !ask.kind ? now_ms() + HOLD_MS : 0;
@@ -1640,7 +1643,7 @@ static void pointer(const struct pointer_ev *e) {
 			sc_anim(s, to < 0 ? 0 : to > s->max ? s->max : to, 600);
 		}
 	} else if (pressed >= 0) {
-		struct target t = targets[pressed];
+		struct target t = press;
 		pressed = -1;
 		if (t.id != T_KB && hit(x, y) >= 0 && targets[hit(x, y)].id == t.id && targets[hit(x, y)].arg == t.arg) tap(&t);
 		redraw();
@@ -1817,8 +1820,8 @@ int main(int argc, char **argv) {
 		if (!saver && now >= prune_at) { prune_at = now + 3600000; thumbs_prune(); lib_save_index(); trash_purge(); }
 		if (touch.hold_at && now >= touch.hold_at) { // held on an album: its sheet, and nothing more from this touch
 			touch.hold_at = 0;
-			if (touch.down && pressed >= 0 && pressed < n_targets && targets[pressed].id == T_ALBUM && targets[pressed].arg >= 0 && targets[pressed].arg < lib.n_albums) {
-				ask_album(ASK_SHEET, targets[pressed].arg);
+			if (touch.down && pressed >= 0 && press.id == T_ALBUM && press.arg >= 0 && press.arg < lib.n_albums) {
+				ask_album(ASK_SHEET, press.arg);
 				pressed = -1;
 			}
 		}
