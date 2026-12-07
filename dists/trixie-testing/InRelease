@@ -4,40 +4,40 @@ Hash: SHA512
 Architectures: all i386
 Codename: trixie-testing
 Components: main
-Date: Sun, 06 Dec 2026 23:21:39 +0000
+Date: Mon, 07 Dec 2026 23:40:40 +0000
 Description: OpenFrame Apps packages before release, for test units
 Label: OpenFrame Apps testing
 Origin: OpenFrame Apps
 Suite: trixie-testing
 MD5Sum:
- 34ba2ddfa2fed6179e89efda3b51f4d0             1549 Release
- d41d8cd98f00b204e9800998ecf8427e                0 main/binary-i386/Packages
- 2778926f4f689fe00ddaefc635c1dff4               29 main/binary-i386/Packages.gz
+ eb1b9505ad49c967bba76087e1e8aed1             1549 Release
+ 98ad1f3c0f69644d7c746d1114ed1229             6511 main/binary-i386/Packages
+ 381cb5cb3bd793b51c191a781e32d1ac             2725 main/binary-i386/Packages.gz
 SHA1:
- bb8c761d30e353d50be10e7625966917c76934cf             1549 Release
- da39a3ee5e6b4b0d3255bfef95601890afd80709                0 main/binary-i386/Packages
- 508b88a3e33b18c4b15bf733d4446d385d2dbc7c               29 main/binary-i386/Packages.gz
+ e97a767e0ffecc5de229d6dd70b5b3b642c08ac4             1549 Release
+ 5728952ae2336a2bad3d0296b6bde44545603c33             6511 main/binary-i386/Packages
+ b8931bf60c744eb47b72230752a5d5d2dc897664             2725 main/binary-i386/Packages.gz
 SHA256:
- bd0a7c72f6524aa3fba7292e0bf4c0d0ba9c5d32d891852b51f9adc5fd50c974             1549 Release
- e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855                0 main/binary-i386/Packages
- 94ab5bd0dc0d2053614392c7c42edd12c627b46411130b70e12627eeb22b6de0               29 main/binary-i386/Packages.gz
+ 77e0607d83a3bab466136b28c71b19956707814571da351b2f7daf5240b94ee2             1549 Release
+ 5738ca12ac62059047aa58aa5b2e656cf035a90bb0df7357a238afa8c8cf72dc             6511 main/binary-i386/Packages
+ c62526b72f99d59f65585a1be6af7e817d5aef97ccb5edf0f55607615f6ce155             2725 main/binary-i386/Packages.gz
 SHA512:
- 394d5d0d9f6d6a26bc602ce5821700d2806f95bad41a39a053bc862e2cc3e0947c8a08f83077253275ea512730ac32ded35eab955bf783758a53f4674a9b9ebb             1549 Release
- cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e                0 main/binary-i386/Packages
- e24401accf2a2d46314f558fc3ab3bf84342a1fe260d8c87798c5981b0d6635b673bb4634a5880dd959bc4739a88d5695bd4f43c77f02385c925edd6066f736a               29 main/binary-i386/Packages.gz
+ 71be74005da7cf1c6aea70de56a5c56115be724c862f507906789e90a6a5241e2bca65170f38ef5c735b2e9dc5a6e05447b982176ab3da4b1fca22108b9cd9b0             1549 Release
+ 71636da72c7dfea3aceb2606270c5338e066282fc195689481fb5c404972b5e0fe043d665609db0316779bdc2ced8292c3342e86a645eace7ea92b325d97e76f             6511 main/binary-i386/Packages
+ e48d9dae9ec67f55453a72f47ec32b74b8b2de499a7965419b03220273ccf84074c8cdc5485f58853e144a8efba25b8805f8460b1b469bc0cd3494310cfcd21a             2725 main/binary-i386/Packages.gz
 -----BEGIN PGP SIGNATURE-----
 
-iQIzBAEBCgAdFiEEsXzkudRmZFj/+62ZwKCkQzM9wvYFAmsV7gMACgkQwKCkQzM9
-wvac8Q//Rqs4Jj+7w3ZJRw/XjBuDjQ80hLjKTAsD3X8L2np9UwaszRa2FzCX5vS7
-YsuOFaJM4M+nqSL2lKF5NfCQqWPQuBQqyqM0lz9vqvxQ60kUSKgjTjuGM0vSdeSd
-dhM+KgzJVpHoUXSR57QFDmTLMzd0L8vVhLEmpSaHjBFajMwSAhnDI2mgCViRXVsZ
-R4lyD/wQ4ZdvS9GZUYvWOMl1RU/lmJsIqegHzz0f6D+acr28ghlZpfDzBMKXcD6N
-tro5hKhU2fZaAW8SkRV6Fh9+m4G8rAYQ8G3MiVvnHu9sxeMx1OQJqu6cgOhUZn8q
-ScaYGPxOfGDx6PPsR72y8ZxRUg67CNyHYH93c1WKBjctzBn1E8Oikp7wKIe347Kl
-lsDqtapiN/zdb3cOaoKoJPwVccck3cmNUnCGS2hL4VJ/kzaTjnlpfWh9YahcMJcZ
-MjLZVrepAmm+ZxJzTKGdjzIeWPH3J1/vuTBJ34aj7vU1tGkhghAQzWI6Y3VWd1Lm
-MIed2LsqgWdlz5kvwquVcODt69ySAaLs4aUUa9zCdJ3C0qzvXmvw1J1/gWcR5rvY
-kjZvm4So6ucm8vQKMXlSkxp/tHzH5b7nm5Ir5HG1ZIeUGlQk73ak9fX4QFHKBLkb
-2RtIn9JopyqtTTmoD7GgRChjTaPc81x6fccgZFewSt3Y5wE1cjM=
-=7o72
+iQIzBAEBCgAdFiEEsXzkudRmZFj/+62ZwKCkQzM9wvYFAmsXQ/gACgkQwKCkQzM9
+wvaW1hAAq+8y21jo20FpEIRYe9TMaiQ7iLrif4DLfXBx+x8cdYkobrkrReOl1aL6
+g6uw4irzhOrmy/IFAiMPooZv0GFCTNQW/Q8fn47ITj5CeiXYv0mBHclCikj0e3yH
+QsYiJJxad+iHfy0Firkql8RnEAdtRDV2hRx3fYblKjZxzFosQfZtV8rdVA9ef2bL
+jTvn9xv/IpMtX2McoPT49IBtIDhWpFMn4qcMC8/Nas/4O4P2a5FqfSTroIe/2ETD
+P0t4gKf16b+zNC4UTsc5ipzeBqAtwn+ehy7r/ksZn+C+ZW0RIw5UNUjFkf6WCpGL
+CBfujbCln+8PL8kkGxgLGIiM4nK8zZgyirmQxjixPP1mp2v0CUKKKpdq47mQ5zAI
+a74iCOY8AV9xtSp+JPh7CdliIa5wQmuOL0Rc8fJ0/xfiqChjKusj91DIGY3Uw9cn
+qWr70pZcoG/3UG7jX9Z0PJfejfEEI6T5ly9xZP21YQKGWIADXsjGUB/t9/a5msn7
+5CTNI4RW5zH0pCLUMGgWEAggI8ayXU8GPOMiYjgd1iCtKUkn0SV8C3By7u0ze1gL
+iYthjF+32P11HzvDg7WuIVOrSjHNyLmzyaxMwKGWzNM9lVoCxxULFUXKi3hwKDVr
++KvM1H8D9ZklbaLTfN5fv0goKv8aKYArNIizA/dPBveaL79IaI0=
+=yJmH
 -----END PGP SIGNATURE-----
