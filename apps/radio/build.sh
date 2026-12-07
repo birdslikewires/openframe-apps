@@ -24,8 +24,8 @@ FF="$PWD/ff"
 ( cd "ffmpeg-$FFMPEG" && log ./configure --prefix="$FF" --enable-static --disable-shared --enable-pic --disable-autodetect \
 	--disable-everything --disable-programs --disable-doc --disable-avdevice --disable-avfilter \
 	--enable-network --enable-gnutls --enable-zlib \
-	--enable-protocol=http,https,tcp,tls,hls,crypto,file \
-	--enable-demuxer=mpegts,mp3,aac,hls,ogg,flac,mov,wav \
+	--enable-protocol=http,https,tcp,tls,crypto \
+	--enable-demuxer=mpegts,mp3,aac,hls,ogg,flac,mov \
 	--enable-parser=mpegaudio,aac,aac_latm,flac,opus,vorbis \
 	--enable-decoder=mp2,mp2float,mp3,mp3float,aac,aac_latm,flac,opus,vorbis,png,mjpeg,webp \
 	--enable-swresample --enable-swscale && log umake -j"$(nproc)" && log umake install )

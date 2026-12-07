@@ -30,6 +30,7 @@
 
 #define SIDE LOGO_SIDE
 #define RASTER_MIN 96 // px: a picture smaller than this (a site's 16 or 32 px icon) would only look blurred
+#define RASTER_MAX 2048 // px, a side: bigger is refused before it's decoded (a small file can say it's huge, and would take the memory)
 
 /* ---- decoding: to RGBA ---- */
 
@@ -45,11 +46,12 @@ static uint8_t *decode_raster(const uint8_t *d, size_t n, int *w, int *h) {
 	uint8_t *out = NULL;
 	if (!cx || !pkt || !f) goto done;
 	cx->thread_count = 1;
+	cx->max_pixels = (int64_t)RASTER_MAX * RASTER_MAX; // (the decoder refuses more as it reads the size, before making room for it)
 	if (avcodec_open2(cx, codec, NULL) < 0 || av_new_packet(pkt, (int)n) < 0) goto done;
 	memcpy(pkt->data, d, n);
 	if (avcodec_send_packet(cx, pkt) < 0) goto done;
 	avcodec_send_packet(cx, NULL); // (that's all: the picture's in it)
-	if (avcodec_receive_frame(cx, f) < 0 || f->width < RASTER_MIN || f->height < RASTER_MIN || f->width > 4096 || f->height > 4096) goto done;
+	if (avcodec_receive_frame(cx, f) < 0 || f->width < RASTER_MIN || f->height < RASTER_MIN || f->width > RASTER_MAX || f->height > RASTER_MAX) goto done;
 	struct SwsContext *s = sws_getContext(f->width, f->height, f->format, f->width, f->height, AV_PIX_FMT_RGBA, SWS_POINT, NULL, NULL, NULL);
 	if (!s) goto done;
 	out = malloc((size_t)f->width * f->height * 4);
@@ -68,9 +70,19 @@ done:
 	return out;
 }
 
+// An SVG file: <svg first, after any XML declaration, doctype and comments (not a web page with one inside it)
 static bool is_svg(const uint8_t *d, size_t n) {
-	size_t look = n < 1024 ? n : 1024;
-	return memmem(d, look, "<svg", 4) || (memmem(d, look, "<?xml", 5) && memmem(d, n, "<svg", 4));
+	size_t i = 0;
+	if (n >= 3 && !memcmp(d, "\xef\xbb\xbf", 3)) i = 3; // (a byte-order mark)
+	for (;;) {
+		while (i < n && (d[i] == ' ' || d[i] == '\t' || d[i] == '\r' || d[i] == '\n')) i++;
+		if (i + 4 <= n && !memcmp(d + i, "<svg", 4)) return true;
+		const char *end = i + 4 <= n && !memcmp(d + i, "<!--", 4) ? "-->" : i + 2 <= n && (!memcmp(d + i, "<?", 2) || !memcmp(d + i, "<!", 2)) ? ">" : NULL;
+		if (!end) return false;
+		const uint8_t *e = memmem(d + i, n - i, end, strlen(end));
+		if (!e) return false;
+		i = (size_t)(e - d) + strlen(end);
+	}
 }
 
 // Drawn to fit a box x box square, at its own shape
@@ -83,7 +95,7 @@ static uint8_t *render_svg(const uint8_t *d, size_t n, int box, int *w, int *h) 
 	free(s);
 	if (!im) return NULL;
 	uint8_t *out = NULL;
-	if (im->width >= 1 && im->height >= 1 && im->shapes) {
+	if (isfinite(im->width) && isfinite(im->height) && im->width >= 1 && im->height >= 1 && im->width <= 1e5f && im->height <= 1e5f && im->shapes) {
 		float sc = box / (im->width > im->height ? im->width : im->height);
 		*w = (int)ceilf(im->width * sc);
 		*h = (int)ceilf(im->height * sc);

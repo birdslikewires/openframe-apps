@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Radio: telling the interface what's playing, for its Now Playing screen and the note in its
 // status bar. Items go to 127.0.0.1:5555 over UDP, as Shairport Sync sends AirPlay's: a 4-byte
-// type and code, then the data. We say who we are first ("sprt" srce, our manifest's id), then
+// type and code, then the data. We say who we are first ("sprt" srce, our manifest's id; asrc when
+// we've started by ourselves, as Radio opens or is reopened, which AirPlay playing holds back), then
 // the station (sprt name), that it's live (sprt live), the title (core minm and asar, from the
 // station's "Artist - Title"), a heartbeat every few seconds (ssnc phbt), and ssnc aend as we
 // stop, and the station's logo as its artwork (ssnc PICT, a PNG, in chunks as Shairport Sync sends
@@ -64,8 +65,8 @@ bool np_picture(const char *path) {
 	return ok;
 }
 
-void np_start(const char *station) {
-	send_item("sprt", "srce", APP_ID);
+void np_start(const char *station, bool by_itself) {
+	send_item("sprt", by_itself ? "asrc" : "srce", APP_ID);
 	send_item("sprt", "name", station);
 	send_item("sprt", "live", NULL);
 }

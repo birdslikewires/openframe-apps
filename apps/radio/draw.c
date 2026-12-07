@@ -115,6 +115,8 @@ static struct glyph *glyph(int font, uint32_t cp) {
 	unsigned hsh = (cp * 31u + (unsigned)font) % GH;
 	for (struct glyph *g = gtab[hsh]; g; g = g->next)
 		if (g->cp == cp && g->font == font) return g;
+	// one the font hasn't: its box for missing ones (kept once, as 0), not one each, which would fill the cache with them
+	if (cp && !FT_Get_Char_Index(faces[font], cp)) return glyph(font, 0);
 	if (n_glyphs > 6000) return NULL; // (a name in some script with thousands of them: drawn as far as it goes)
 	FT_Face fc = faces[font];
 	if (FT_Load_Char(fc, cp, FT_LOAD_RENDER | FT_LOAD_TARGET_LIGHT)) return NULL;

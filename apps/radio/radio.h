@@ -49,7 +49,7 @@ uint32_t icon_cp(const char *name);      // a Lucide glyph's codepoint (icons.h)
 enum { P_STOPPED, P_CONNECTING, P_PLAYING, P_FAILED };
 void player_init(int wake_fd);           // the main loop's woken through wake_fd (an eventfd) as its state or title changes
 void player_play(const char *url, bool tuner); // tuner: an HDHomeRun's channel (it's tried again if the tuner's busy)
-void player_stop(void);                  // and waits for it
+void player_stop(void);                  // (its thread waited for a moment, then left to finish by itself)
 int player_state(void);
 // what the station says is playing (ICY's StreamTitle, as "Artist - Title"), "" if nothing; false if unchanged since last asked
 bool player_title(char *out, size_t n, uint64_t *seen);
@@ -62,7 +62,7 @@ void probe_cancel(void);
 /* ---- nowplaying.c: telling the interface what's playing (Now Playing), and being told to stop for AirPlay ---- */
 void np_init(void);
 int np_fd(void);
-void np_start(const char *station);      // our session starts (or another station's chosen)
+void np_start(const char *station, bool by_itself); // our session starts (or another station's chosen); by_itself: not by a finger (as Radio opens, or is reopened), so it waits while AirPlay plays
 void np_title(const char *title);        // "Artist - Title", or "" for none
 void np_beat(void);                      // every few seconds while playing
 void np_show(void);                      // Now Playing shown, over everything, till a touch
@@ -92,7 +92,7 @@ struct found_station { char name[128]; char url[512]; char where[128]; char uuid
 int directory_search(const char *q, struct found_station **out, int max);
 void directory_clicked(const char *uuid); // tells it a station's been chosen, as it asks apps to (its popularity)
 // Where a station's logo might be, best first, up to max: the BBC's own for its stations (by name), then the directory's for its stream (url, if not NULL), then for the station by its name (in country, an ISO code, if it's not "")
-int directory_logos(const char *name, const char *url, const char *country, char out[][512], int max);
+int directory_logos(const char *name, const char *url, const char *country, char out[][512], int max, bool *reached); // reached: false if the directory couldn't be (no internet, say)
 void logo_url_fix(char *u, size_t n);   // a logo's address, as it can be fetched
 // An HTTP(S) GET into a malloc'd string, up to max bytes; NULL on failure
 char *http_get(const char *url, size_t max, int timeout_ms);

@@ -133,6 +133,7 @@ static int station_add(int kind, const char *name, const char *value, const char
 	if (!ns) return -1;
 	st = ns;
 	int k = slot_free();
+	if (k >= SLOTS_MAX) return -1; // (every place taken)
 	struct station *s = &st[n_st];
 	memset(s, 0, sizeof *s);
 	s->kind = kind;
@@ -152,15 +153,18 @@ static void stations_load(void) {
 	FILE *f = fopen(p, "r");
 	if (!f) return;
 	while (fgets(line, sizeof line, f)) {
-		line[strcspn(line, "\n")] = 0;
+		line[strcspn(line, "\r\n")] = 0; // (a line end written elsewhere, \r\n, too)
 		if (line[0] == '#' || !line[0]) continue;
-		char *f1 = strtok(line, "\t"), *f2 = strtok(NULL, "\t"), *f3 = strtok(NULL, "\t"), *f4 = strtok(NULL, "\t"), *f5 = strtok(NULL, "\t"), *f6 = strtok(NULL, "\t"), *f7 = strtok(NULL, "\t");
-		if (!f1 || !f2 || !f3) continue;
+		// its fields, an empty one as empty (not run together with the next, as strtok would)
+		char *rest = line, *fl[7] = { 0 };
+		for (int j = 0; j < 7 && rest; j++) fl[j] = strsep(&rest, "\t");
+		char *f1 = fl[0], *f2 = fl[1], *f3 = fl[2], *f4 = fl[3], *f5 = fl[4], *f6 = fl[5], *f7 = fl[6];
+		if (!f1 || !f2 || !f3 || !f2[0] || !f3[0]) continue;
 		int i = -1;
 		const char *place = NULL, *first = NULL;
 		if (!strcmp(f1, "tuner")) {
 			i = station_add(K_TUNER, f2, f3, f4);
-			if (i >= 0 && f5) snprintf(st[i].own, sizeof st[i].own, "%s", f5);
+			if (i >= 0 && f5 && f5[0]) snprintf(st[i].own, sizeof st[i].own, "%s", f5);
 			place = f6;
 			first = f7;
 		}
@@ -239,6 +243,8 @@ static pthread_t logo_th;
 static atomic_int logo_state; // 0 idle, 1 looking, 2 done (to be taken)
 static atomic_int logo_made;  // goes up as each is done, so the loop can see if the one playing has come
 static bool logo_again;       // stations added while it looked: another look after
+static atomic_bool logo_unreached; // nothing could be reached for one (no internet yet): ...
+static uint64_t logo_retry_at;     // ... so another look then
 
 // Named by what it's for: a tuner station by the tuner's name for it, an internet one by its address
 static void logo_path(const struct station *s, char *p, size_t n) {
@@ -266,16 +272,19 @@ static void *logo_run(void *a) {
 		struct logo_job *jb = &ljobs[j];
 		int n = 0;
 		if (jb->hint[0]) snprintf(cand[n++], 512, "%s", jb->hint);
-		n += directory_logos(jb->name, jb->kind == K_WEB ? jb->url : NULL, cc, cand + n, 8 - n);
-		bool made = false;
+		bool reached;
+		n += directory_logos(jb->name, jb->kind == K_WEB ? jb->url : NULL, cc, cand + n, 8 - n, &reached);
+		bool made = false, fetched = false;
 		for (int c = 0; c < n && c < LOGO_TRIES && !made; c++) {
 			size_t len;
 			logo_url_fix(cand[c], 512);
 			uint8_t *d = http_get_bin(cand[c], 2 << 20, 8000, &len);
-			if (d) made = logo_make(d, len, jb->path);
+			if (d) { fetched = true; made = logo_make(d, len, jb->path); }
 			free(d);
 		}
-		if (!made) { unlink(jb->path); FILE *f = fopen(jb->path, "w"); if (f) fclose(f); } // (none: we looked, and won't again for a while)
+		// none: we looked, and won't again for a while. Unless nothing could be reached (no internet yet, as Radio opens at startup): then it's looked for again next time
+		if (!made && (reached || fetched)) { unlink(jb->path); FILE *f = fopen(jb->path, "w"); if (f) fclose(f); }
+		else if (!made) atomic_store(&logo_unreached, true);
 		atomic_fetch_add(&logo_made, 1);
 		poke();
 	}
@@ -315,6 +324,7 @@ static void logo_take(void) {
 	pthread_join(logo_th, NULL);
 	atomic_store(&logo_state, 0);
 	if (logo_again) { logo_again = false; logo_start(); }
+	else if (atomic_exchange(&logo_unreached, false)) logo_retry_at = now_ms() + 60000; // (in a minute: the network may be up by then)
 }
 
 /* ---- searching Radio Browser: on a thread ---- */
@@ -381,7 +391,8 @@ enum { T_NONE, T_BACK, T_ADD, T_STOP, T_STATION, T_FROM_TUNER, T_FROM_SEARCH, T_
 struct target { int x, y, w, h, id, arg; };
 static struct target targets[256];
 static int n_targets;
-static int pressed = -1;
+static int pressed = -1; // index into targets, as it was touched (-1: nothing pressed)
+static struct target press; // what that was: the frame's targets are made again as it's drawn, so it's known by this, not by where it was in them
 
 static void target(int x, int y, int w, int h, int id, int arg) {
 	if (n_targets < 256 && h > 0) targets[n_targets++] = (struct target){ x, y, w, h, id, arg };
@@ -393,7 +404,7 @@ static int hit(double x, double y) {
 	}
 	return -1;
 }
-static bool is_pressed(int id, int arg) { return pressed >= 0 && pressed < n_targets && targets[pressed].id == id && targets[pressed].arg == arg; }
+static bool is_pressed(int id, int arg) { return pressed >= 0 && press.id == id && press.arg == arg; }
 
 /* ---- drawing pieces ---- */
 
@@ -447,9 +458,9 @@ static int last_state = P_STOPPED;
 // Now Playing told of a station: its name, what it's playing, and its logo if we have it
 static bool logo_sent;
 static int logo_seen;
-static void np_station(int i) {
+static void np_station(int i, bool by_itself) {
 	char p[300];
-	np_start(st[i].name);
+	np_start(st[i].name, by_itself);
 	np_title(np_line);
 	logo_path(&st[i], p, sizeof p);
 	logo_sent = np_picture(p);
@@ -475,29 +486,44 @@ static uint64_t tries_until, retry_at;
 #define FIRST_TRIES_MS 90000
 #define RETRY_MS 3000
 
-static void play(int i) {
+// What's playing, kept (its place), for Radio reopened by the interface (for a change of sound output) to carry on with
+static void playing_keep(int i) {
+	char p[300];
+	snprintf(p, sizeof p, "%s/playing.txt", home_dir);
+	if (i < 0) { unlink(p); return; }
+	FILE *f = fopen(p, "w");
+	if (f) { fprintf(f, "%d\n", st[i].slot); fclose(f); }
+}
+
+// by_itself: not chosen by a finger (as Radio opens, or is reopened), so it waits while AirPlay plays
+static void play_as(int i, bool by_itself) {
 	if (i < 0 || i >= n_st) return;
 	struct station *s = &st[i];
 	char url[700];
 	if (!station_url(i, url, sizeof url)) return;
 	playing = i;
 	held = false;
-	retry_at = 0;
+	tries_until = retry_at = 0; // (the first station's tries are its own: set again after, for it)
 	np_line[0] = 0;
 	player_play(url, s->kind == K_TUNER);
-	np_station(i);
+	last_state = player_state();
+	np_station(i, by_itself);
+	playing_keep(i);
 	beat_at = now_ms() + 5000;
 	redraw();
 }
+static void play(int i) { play_as(i, false); }
 
 static void stop(void) {
 	tries_until = retry_at = 0;
 	if (playing < 0) return;
 	player_stop();
+	last_state = P_STOPPED;
 	if (!held) np_end();
 	playing = -1;
 	held = false;
 	np_line[0] = 0;
+	playing_keep(-1);
 	redraw();
 }
 
@@ -987,6 +1013,13 @@ static void draw_ask(uint32_t *fb) {
 	if (a->kind == K_TUNER) snprintf(body, sizeof body, "From the tuner, on %s.", a->value);
 	else snprintf(body, sizeof body, "From %s", a->value);
 	int lines = text_wrap(fb, F20, body, 0, 0, CARD_W - 2 * CARD_PAD, 28, C_DIM, false);
+	// three lines at most (an address can be long), ending in ... (first near enough, by the share that fits, then a few characters at a time)
+	for (size_t len = strlen(body), first = 1; lines > 3 && len > 8; first = 0) {
+		len = first ? len * 3 / (size_t)lines : len - 4;
+		while (len && (body[len] & 0xc0) == 0x80) len--; // (not part way through a character)
+		snprintf(body + len, sizeof body - len, "...");
+		lines = text_wrap(fb, F20, body, 0, 0, CARD_W - 2 * CARD_PAD, 28, C_DIM, false);
+	}
 	// then a switch: played as Radio opens (as the interface's own sheet has Open at startup)
 	int nw = CARD_W - 2 * CARD_PAD - SW_W - 24, rh = SW_H;
 	int ch = CARD_PAD + 36 + CARD_GAP + lines * 28 + CARD_GAP + rh + CARD_GAP + BTN_H + CARD_PAD;
@@ -1035,7 +1068,7 @@ static void rename_go(void) {
 	snprintf(r->name, sizeof r->name, "%s", a);
 	clean(r->name);
 	stations_save();
-	if (renaming == playing && !held) np_station(renaming); // (Now Playing, under its new name)
+	if (renaming == playing && !held && (player_state() != P_FAILED || retry_at)) np_station(renaming, false); // (Now Playing, under its new name: unless it's failed, and Now Playing's gone)
 	renaming = -1;
 	screen = S_HOME;
 	pressed = -1;
@@ -1045,6 +1078,12 @@ static void rename_go(void) {
 static void station_remove(int i) {
 	if (i < 0 || i >= n_st) return;
 	if (i == playing) stop();
+	// its logo, unless another station has the same one (it's known by the tuner's name for the channel, or the address)
+	char lp[300], o[300];
+	logo_path(&st[i], lp, sizeof lp);
+	bool shared = false;
+	for (int j = 0; j < n_st && !shared; j++) if (j != i) { logo_path(&st[j], o, sizeof o); shared = !strcmp(o, lp); }
+	if (!shared) unlink(lp);
 	free(st[i].thumb);
 	memmove(&st[i], &st[i + 1], (size_t)(n_st - i - 1) * sizeof *st);
 	n_st--;
@@ -1138,7 +1177,7 @@ static void tap(struct target *t) {
 	case T_GO: if (screen == S_SEARCH) search_go(); else if (screen == S_RENAME) rename_go(); else address_go(); break;
 	case T_SCRIM: ask.kind = ASK_NONE; redraw(); break;
 	case T_FIRST: // (one at most: on here, it's off on any other)
-		if (ask.i < 0 || ask.i >= n_st) break;
+		if (!ask.kind || ask.i < 0 || ask.i >= n_st) break; // (the sheet gone already: a tap from before it was drawn again)
 		{
 			bool on = !st[ask.i].first;
 			for (int i = 0; i < n_st; i++) st[i].first = false;
@@ -1148,6 +1187,7 @@ static void tap(struct target *t) {
 		redraw();
 		break;
 	case T_ASK:
+		if (!ask.kind) break; // (gone already, as above)
 		if (t->arg == 1) station_remove(ask.i);
 		ask.kind = ASK_NONE;
 		if (t->arg == 2 && ask.i >= 0 && ask.i < n_st) { renaming = ask.i; field_open(S_RENAME, st[ask.i].name); }
@@ -1173,6 +1213,7 @@ static void pointer(const struct pointer_ev *e) {
 		touch.nv = 0;
 		if (scrolls()) { sc[screen].pos = sc_pos(&sc[screen]); sc[screen].anim.on = false; touch.start_pos = sc[screen].pos; }
 		pressed = hit(x, y);
+		if (pressed >= 0) press = targets[pressed];
 		if (pressed >= 0 && targets[pressed].id == T_KB) kb_down(targets[pressed].arg);
 		touch.hold_at = pressed >= 0 && targets[pressed].id == T_STATION && !ask.kind ? now_ms() + HOLD_MS : 0;
 		redraw();
@@ -1207,6 +1248,8 @@ static void pointer(const struct pointer_ev *e) {
 	if (e->kind == 0) {
 		if (!touch.dragging && scrolls() && fabs(y - touch.y0) > DRAG_PX) {
 			touch.dragging = true;
+			touch.start_pos = sc[screen].pos = sc_pos(&sc[screen]); // (from where it is now: it may have come to scroll since the finger went down, results arriving, say)
+			sc[screen].anim.on = false;
 			pressed = -1;
 			touch.hold_at = kb_repeat_at = 0;
 			touch.y0 = y;
@@ -1238,7 +1281,7 @@ static void pointer(const struct pointer_ev *e) {
 			sc_anim(s, to < 0 ? 0 : to > s->max ? s->max : to, 600);
 		}
 	} else if (pressed >= 0) {
-		struct target t = targets[pressed];
+		struct target t = press;
 		pressed = -1;
 		int h = hit(x, y);
 		if (t.id != T_KB && h >= 0 && targets[h].id == t.id && targets[h].arg == t.arg) tap(&t);
@@ -1267,12 +1310,29 @@ int main(int argc, char **argv) {
 	np_init();
 	disc_start();
 	logo_start();
-	for (int i = 0; i < n_st; i++)
-		if (st[i].first) { // its station, at once, and Now Playing showing it
-			play(i);
-			if (playing == i) { np_show(); tries_until = now_ms() + FIRST_TRIES_MS; }
-			break;
-		}
+	// Reopened by the interface (the sound's output changed, say): on with what was playing, if anything was, behind what's showing.
+	// Opened: its first station, at once, and Now Playing showing it. Either tried again for a while if it fails, as it was started by itself.
+	int resume = -1;
+	const char *re = getenv("SPRITE_REOPENED");
+	if (re && !strcmp(re, "1")) {
+		char p[300];
+		snprintf(p, sizeof p, "%s/playing.txt", home_dir);
+		FILE *f = fopen(p, "r");
+		int k;
+		if (f) { if (fscanf(f, "%d", &k) == 1) resume = station_at(k); fclose(f); }
+	}
+	if (resume >= 0) {
+		play_as(resume, true);
+		if (playing == resume) tries_until = now_ms() + FIRST_TRIES_MS;
+	} else {
+		playing_keep(-1); // (anything kept is from before it was closed)
+		for (int i = 0; i < n_st; i++)
+			if (st[i].first) {
+				play_as(i, true);
+				if (playing == i) { np_show(); tries_until = now_ms() + FIRST_TRIES_MS; }
+				break;
+			}
+	}
 	for (;;) {
 		if (need_frame && wl_frame_due()) {
 			uint32_t *fb = wl_frame_begin();
@@ -1291,6 +1351,7 @@ int main(int argc, char **argv) {
 		if (kb_repeat_at) { int t = kb_repeat_at > now ? (int)(kb_repeat_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
 		if (playing >= 0 && !held) { int t = beat_at > now ? (int)(beat_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
 		if (retry_at) { int t = retry_at > now ? (int)(retry_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
+		if (logo_retry_at) { int t = logo_retry_at > now ? (int)(logo_retry_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
 		wl_before_poll();
 		struct pollfd p[4] = { { wl_fd(), POLLIN, 0 }, { wake_fd, POLLIN, 0 }, { sfd, POLLIN, 0 }, { np_fd(), POLLIN, 0 } };
 		if (poll(p, 4, timeout) < 0 && errno != EINTR) p[0].revents = 0;
@@ -1344,12 +1405,13 @@ int main(int argc, char **argv) {
 		if (retry_at && now >= retry_at) { // the first station again, the network up by now perhaps (and the tuner's address found, if it's moved)
 			retry_at = 0;
 			char url[700];
-			if (playing >= 0 && !held && player_state() == P_FAILED && station_url(playing, url, sizeof url)) player_play(url, st[playing].kind == K_TUNER);
+			if (playing >= 0 && !held && player_state() == P_FAILED && station_url(playing, url, sizeof url)) { player_play(url, st[playing].kind == K_TUNER); last_state = player_state(); }
 		}
+		if (logo_retry_at && now >= logo_retry_at) { logo_retry_at = 0; logo_start(); }
 		if (touch.hold_at && now >= touch.hold_at) { // held on a station: it's lifted, to move it (or, held still, its sheet)
 			touch.hold_at = 0;
-			if (touch.down && pressed >= 0 && pressed < n_targets && targets[pressed].id == T_STATION) {
-				int i = targets[pressed].arg;
+			if (touch.down && pressed >= 0 && press.id == T_STATION && press.arg >= 0 && press.arg < n_st) {
+				int i = press.arg;
 				double cx, cy;
 				cell_xy(st[i].slot, &cx, &cy);
 				lift.i = i;

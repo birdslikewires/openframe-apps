@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -91,8 +92,9 @@ static const char *jstring(const char *p, char *out, size_t n) {
 				}
 				if (v >= 0xd800 && v < 0xdc00 && p[0] == '\\' && p[1] == 'u') { // a surrogate pair
 					unsigned lo = 0;
-					for (int i = 2; i < 6; i++) { char h = p[i]; lo = lo << 4 | (unsigned)(h >= '0' && h <= '9' ? h - '0' : h >= 'a' && h <= 'f' ? h - 'a' + 10 : h >= 'A' && h <= 'F' ? h - 'A' + 10 : 0); }
-					if (lo >= 0xdc00 && lo < 0xe000) { v = 0x10000 + ((v - 0xd800) << 10) + (lo - 0xdc00); p += 6; }
+					bool whole = true; // (its four digits, not the string's end part way through them)
+					for (int i = 2; i < 6 && whole; i++) { char h = p[i]; if (!h) whole = false; lo = lo << 4 | (unsigned)(h >= '0' && h <= '9' ? h - '0' : h >= 'a' && h <= 'f' ? h - 'a' + 10 : h >= 'A' && h <= 'F' ? h - 'A' + 10 : 0); }
+					if (whole && lo >= 0xdc00 && lo < 0xe000) { v = 0x10000 + ((v - 0xd800) << 10) + (lo - 0xdc00); p += 6; }
 				}
 				if (v >= 0xd800 && v < 0xe000) v = 0xfffd;
 				char u[4];
@@ -131,14 +133,14 @@ static const char *skip(const char *p) {
 }
 
 void json_array_walk(const char *js, void (*each)(const char *k, const char *v, void *ctx), void *ctx) {
-	static char k[64], v[1024];
+	char k[64], v[1024]; // (each call its own: the tuner's, the logos' and search's threads read at once)
 	const char *p = ws(js);
 	if (*p++ != '[') return;
 	for (;;) {
 		p = ws(p);
 		if (*p == ']' || !*p) return;
 		if (*p == ',') { p++; continue; }
-		if (*p != '{') { if (!(p = skip(p))) return; continue; }
+		if (*p != '{') { const char *q = skip(p); if (!q) return; p = q == p ? p + 1 : q; continue; } // (past it, a stray } or ] too, which skip leaves where it is)
 		p++;
 		for (;;) {
 			p = ws(p);
@@ -278,6 +280,9 @@ void tuner_free(struct tuner *t) {
 
 #define DIRECTORY "https://all.api.radio-browser.info"
 
+// A web address (http or https): all a directory's entry may send us to, never a file here, say
+static bool web_address(const char *v) { return !strncasecmp(v, "http://", 7) || !strncasecmp(v, "https://", 8); }
+
 struct search_ctx { struct found_station *out; int n, max; struct found_station cur; char codec[16]; int bitrate; char country[64]; };
 
 static void search_each(const char *k, const char *v, void *vc) {
@@ -301,9 +306,9 @@ static void search_each(const char *k, const char *v, void *vc) {
 		snprintf(c->cur.name, sizeof c->cur.name, "%s", v);
 		size_t n = strlen(c->cur.name);
 		while (n && c->cur.name[n - 1] == ' ') c->cur.name[--n] = 0;
-	} else if (!strcmp(k, "url_resolved")) snprintf(c->cur.url, sizeof c->cur.url, "%s", v);
+	} else if (!strcmp(k, "url_resolved") && web_address(v)) snprintf(c->cur.url, sizeof c->cur.url, "%s", v);
 	else if (!strcmp(k, "stationuuid")) snprintf(c->cur.uuid, sizeof c->cur.uuid, "%s", v);
-	else if (!strcmp(k, "favicon")) snprintf(c->cur.logo, sizeof c->cur.logo, "%s", v);
+	else if (!strcmp(k, "favicon") && web_address(v)) snprintf(c->cur.logo, sizeof c->cur.logo, "%s", v);
 	else if (!strcmp(k, "codec")) snprintf(c->codec, sizeof c->codec, "%s", v);
 	else if (!strcmp(k, "bitrate")) c->bitrate = atoi(v);
 	else if (!strcmp(k, "country")) {
@@ -407,32 +412,33 @@ static void logo_each(const char *k, const char *v, void *vc) {
 		}
 		c->cur_name[0] = c->cur_logo[0] = 0;
 	} else if (!strcmp(k, "name")) snprintf(c->cur_name, sizeof c->cur_name, "%s", v);
-	else if (!strcmp(k, "favicon") && !strncmp(v, "http", 4)) snprintf(c->cur_logo, sizeof c->cur_logo, "%s", v);
+	else if (!strcmp(k, "favicon") && web_address(v)) snprintf(c->cur_logo, sizeof c->cur_logo, "%s", v);
 }
 
-static int directory_logos_from(const char *u, const char *name, char out[][512], int n, int max) {
+static int directory_logos_from(const char *u, const char *name, char out[][512], int n, int max, bool *reached) {
 	if (n >= max) return n;
 	char *js = http_get(u, 1 << 20, 8000);
-	if (!js) return n;
+	if (!js) { *reached = false; return n; }
 	struct logo_ctx c = { .name = name, .out = out + n, .max = max - n };
 	json_array_walk(js, logo_each, &c);
 	free(js);
 	return n + c.n;
 }
 
-int directory_logos(const char *name, const char *url, const char *country, char out[][512], int max) {
+int directory_logos(const char *name, const char *url, const char *country, char out[][512], int max, bool *reached) {
 	int n = 0;
+	*reached = true;
 	char e[1600], u[1800];
 	if (name && bbc_logo(name, out[0], 512)) n++;
 	if (url) { // the directory's entry for its stream
 		url_escape(url, e, sizeof e);
 		snprintf(u, sizeof u, DIRECTORY "/json/stations/byurl?url=%s", e);
-		n = directory_logos_from(u, NULL, out, n, max);
+		n = directory_logos_from(u, NULL, out, n, max, reached);
 	}
 	if (name) { // the station by its name: the most listened to first, in our country if we know it
 		url_escape(name, e, sizeof e);
 		snprintf(u, sizeof u, DIRECTORY "/json/stations/search?name=%s%s%s&hidebroken=true&order=clickcount&reverse=true&limit=40", e, country[0] ? "&countrycode=" : "", country);
-		n = directory_logos_from(u, name, out, n, max);
+		n = directory_logos_from(u, name, out, n, max, reached);
 	}
 	return n;
 }
