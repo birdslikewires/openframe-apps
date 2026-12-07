@@ -67,8 +67,11 @@ static void poke(void) {
 #define BTN_PAD 24
 #define BTN_MIN 160
 #define GAP 12
-#define CARD_H 76   // a station on the home screen: two a row
-#define CARD_W2 ((W - 2 * MARGIN - GAP) / 2)
+#define CARD_H 76   // a station on the home screen: three a row, four rows (twelve) before it scrolls
+#define COLS 3
+#define CARD_W3 ((W - 2 * MARGIN - (COLS - 1) * GAP) / COLS)
+#define THUMB 52    // its logo, at its left
+#define THUMB_R 10
 #define ROW_H 64    // a row in a list to choose from
 #define FOOT 35     // the strip at the bottom, which is the interface's home pill's
 #define FIELD_MAX 500 // what can be typed: a search, or an address
@@ -83,6 +86,10 @@ struct station {
 	char base[96];   // a tuner's address, as last found
 	char own[128];   // a tuner station's name as the tuner gives it (how it's found again, whatever it's called here)
 	char hint[512];  // where its logo is, if the directory said as it was added (not kept: it's only for finding the logo)
+	uint32_t *thumb; // its logo, as its card shows it, once read
+	bool thumb_tried;
+	bool placed;     // where its card's drawn (ax, ay: in the list, before scrolling), moving to where it belongs
+	double ax, ay;
 };
 static struct station *st;
 static int n_st;
@@ -464,47 +471,122 @@ static void player_news(void) {
 /* ---- the home screen: the stations ---- */
 
 static const char *station_line(int i, uint32_t *c) {
-	static char line[600];
 	*c = C_DIM;
 	if (i == playing) {
-		if (held) return "Stopped while AirPlay plays";
+		if (held) return "Stopped for AirPlay";
 		int s = player_state();
 		if (s == P_CONNECTING) return "Connecting...";
 		if (s == P_FAILED) { *c = C_WARN; return player_error()[0] ? player_error() : "We couldn't play this station."; }
 		if (s == P_PLAYING) { if (np_line[0]) { *c = C_TEXT; return np_line; } return "Playing"; }
 	}
-	if (st[i].kind == K_TUNER) snprintf(line, sizeof line, "Tuner  \xc2\xb7  %s", st[i].value);
-	else {
-		const char *u = st[i].value, *h = strstr(u, "://");
-		h = h ? h + 3 : u;
-		snprintf(line, sizeof line, "Internet  \xc2\xb7  %.*s", (int)strcspn(h, "/:?"), h);
+	return st[i].kind == K_TUNER ? "Tuner" : "Internet"; // (its channel or address: on its sheet)
+}
+
+/* A card lifted to move it: it follows the finger, and the others make room where it would go */
+static struct {
+	int i;              // the station, or -1
+	bool moved;         // dragged (not just held): let go, it's put down; else its sheet opens
+	double gx, gy;      // where the finger has it
+	double fx, fy;      // the finger
+	double x0, y0;      // where the finger lifted it
+	int to;             // where it would go
+	uint64_t still_at;  // held still till then, unmoved: its sheet instead
+} lift = { .i = -1 };
+static bool cards_moving;
+
+static void cell_xy(int k, double *x, double *y) {
+	*x = MARGIN + (k % COLS) * (CARD_W3 + GAP);
+	*y = TOP + (k / COLS) * (CARD_H + GAP);
+}
+
+// Where a station's card goes: its place, or, while one's lifted, the others closed up round the place it would go
+static int slot_of(int i) {
+	if (lift.i < 0) return i;
+	if (i == lift.i) return lift.to;
+	int k = i > lift.i ? i - 1 : i;
+	return k >= lift.to ? k + 1 : k;
+}
+
+static void station_move(int from, int to) {
+	if (from == to || from < 0 || to < 0 || from >= n_st || to >= n_st) return;
+	struct station t = st[from];
+	if (from < to) memmove(&st[from], &st[from + 1], (size_t)(to - from) * sizeof *st);
+	else memmove(&st[to + 1], &st[to], (size_t)(from - to) * sizeof *st);
+	st[to] = t;
+	if (playing == from) playing = to;
+	else if (from < playing && playing <= to) playing--;
+	else if (to <= playing && playing < from) playing++;
+	stations_save();
+}
+
+static void draw_card(uint32_t *fb, int i, int x, int y, bool up) {
+	struct station *s = &st[i];
+	bool on = i == playing && !held, p = !up && is_pressed(T_STATION, i);
+	int r = radius(CARD_H), ct = up ? 0 : CLIP_TOP;
+	if (on) {
+		fill_round(fb, x, y, CARD_W3, CARD_H, r, C_ACCENT, 255);
+		fill_round(fb, x + 2, y + 2, CARD_W3 - 4, CARD_H - 4, r - 2, p ? C_PRESSED_CARD : C_CARD, 255);
+	} else {
+		fill_round(fb, x, y, CARD_W3, CARD_H, r, up ? C_GREY : p ? C_PRESSED_CARD : C_CARD, 255);
 	}
-	return line;
+	int lx = x + (CARD_H - THUMB) / 2, ly = y + (CARD_H - THUMB) / 2;
+	if (!s->thumb && !s->thumb_tried) {
+		char path[300];
+		logo_path(s, path, sizeof path);
+		s->thumb = logo_thumb(path, THUMB);
+		s->thumb_tried = true;
+	}
+	if (s->thumb) blit_round(fb, lx, ly, THUMB, s->thumb, THUMB_R, ct, H);
+	else { // none: where it comes from, instead
+		fill_round(fb, lx, ly, THUMB, THUMB, THUMB_R, up ? C_CARD : C_BG, 255);
+		if (ly + THUMB / 2 - 12 >= ct) icon(fb, ICON24, s->kind == K_TUNER ? "antenna" : "globe", lx + THUMB / 2 - 12, ly + THUMB / 2, C_DIM);
+	}
+	int tx = lx + THUMB + 12, tw = x + CARD_W3 - 12 - tx;
+	text(fb, F20, s->name, tx, y + 28, C_TEXT, tw, ct, H);
+	uint32_t lc;
+	const char *line = station_line(i, &lc);
+	text(fb, F14, line, tx, y + 53, lc, tw, ct, H);
 }
 
 static void draw_home(uint32_t *fb) {
 	struct scroller *s = &sc[S_HOME];
-	int rows = (n_st + 1) / 2;
+	int rows = (n_st + COLS - 1) / COLS;
 	sc_limit(s, rows * (CARD_H + GAP) + FOOT, H - TOP);
+	cards_moving = false;
+	if (lift.i >= 0 && lift.moved) {
+		// near the top or the foot, with more that way: it scrolls
+		double v = lift.fy < CLIP_TOP + 30 ? -8 : lift.fy > H - FOOT - 10 ? 8 : 0, p = s->pos + v;
+		p = p < 0 ? 0 : p > s->max ? s->max : p;
+		if (p != s->pos) { s->pos = p; s->anim.on = false; cards_moving = true; }
+		// where it would go: the place under the middle of the card
+		double cx = lift.fx - lift.gx + CARD_W3 / 2.0, cy = lift.fy - lift.gy + CARD_H / 2.0 + s->pos;
+		int col = (int)((cx - MARGIN + GAP / 2.0) / (CARD_W3 + GAP)), row = (int)floor((cy - TOP + GAP / 2.0) / (CARD_H + GAP));
+		col = col < 0 ? 0 : col >= COLS ? COLS - 1 : col;
+		int to = row < 0 ? col : row * COLS + col;
+		lift.to = to >= n_st ? n_st - 1 : to;
+	}
 	int off = (int)sc_pos(s);
 	for (int i = 0; i < n_st; i++) {
-		int x = MARGIN + (i % 2) * (CARD_W2 + GAP), y = TOP + (i / 2) * (CARD_H + GAP) - off;
-		if (y > H || y + CARD_H < CLIP_TOP) continue;
-		bool on = i == playing && !held, p = is_pressed(T_STATION, i);
-		int y0 = y < CLIP_TOP ? CLIP_TOP : y; // (cut at the header, which is drawn over it anyway)
-		if (on) {
-			fill_round(fb, x, y, CARD_W2, CARD_H, radius(CARD_H), C_ACCENT, 255);
-			fill_round(fb, x + 2, y + 2, CARD_W2 - 4, CARD_H - 4, radius(CARD_H) - 2, p ? C_PRESSED_CARD : C_CARD, 255);
-		} else {
-			fill_round(fb, x, y, CARD_W2, CARD_H, radius(CARD_H), p ? C_PRESSED_CARD : C_CARD, 255);
+		struct station *c = &st[i];
+		double tx, ty;
+		cell_xy(slot_of(i), &tx, &ty);
+		if (!c->placed) { c->ax = tx; c->ay = ty; c->placed = true; }
+		else if (i != lift.i) { // (eased there: the others moving aside, or one put down settling)
+			c->ax += (tx - c->ax) * 0.3;
+			c->ay += (ty - c->ay) * 0.3;
+			if (fabs(tx - c->ax) < 0.5 && fabs(ty - c->ay) < 0.5) { c->ax = tx; c->ay = ty; }
+			else cards_moving = true;
 		}
-		int tx = x + 18, tw = CARD_W2 - 36 - (on ? 32 : 0);
-		text(fb, F20, st[i].name, tx, y + 28, C_TEXT, tw, CLIP_TOP, H);
-		uint32_t lc;
-		const char *line = station_line(i, &lc);
-		text(fb, F14, line, tx, y + 53, lc, tw, CLIP_TOP, H);
-		if (on) icon(fb, ICON24, player_state() == P_FAILED ? "volume-x" : "volume-2", x + CARD_W2 - 18 - 24, y + CARD_H / 2, C_ACCENT);
-		target(x, y0, CARD_W2, y + CARD_H - y0, T_STATION, i);
+		if (i == lift.i) { // its place, waiting for it
+			int x = (int)tx, y = (int)ty - off;
+			if (y < H && y + CARD_H > CLIP_TOP) fill_round(fb, x, y, CARD_W3, CARD_H, radius(CARD_H), C_PRESSED_CARD, 255);
+			continue;
+		}
+		int x = (int)lround(c->ax), y = (int)lround(c->ay) - off;
+		if (y > H || y + CARD_H < CLIP_TOP) continue;
+		draw_card(fb, i, x, y, false);
+		int y0 = y < CLIP_TOP ? CLIP_TOP : y; // (cut at the header, which is drawn over it anyway)
+		if (lift.i < 0) target(x, y0, CARD_W3, y + CARD_H - y0, T_STATION, i);
 	}
 	// the header, over what's scrolled under it
 	fill(fb, 0, 0, W, CLIP_TOP, C_BG);
@@ -512,11 +594,12 @@ static void draw_home(uint32_t *fb) {
 	int right = HEAD_R;
 	right -= button(fb, right - button_w("Add"), HEAD_Y, "Add", playing >= 0 ? 1 : 0, T_ADD, 0) + 20;
 	if (playing >= 0 && !held) button(fb, right - button_w("Stop"), HEAD_Y, "Stop", 0, T_STOP, 0);
+	if (lift.i >= 0) draw_card(fb, lift.i, (int)lround(lift.fx - lift.gx), (int)lround(lift.fy - lift.gy), true); // (over everything, the header too)
 	if (!n_st) {
 		icon(fb, ICON40, "boom-box", W / 2 - 20, 190, C_DIM);
 		const char *t = "No stations yet";
 		text(fb, F28, t, (W - text_width(F28, t)) / 2, 250, C_TEXT, 0, 0, H);
-		text_wrap_centred(fb, F20, "Tap Add to choose some, from a tuner on your network or from the internet. Touch and hold a station to rename or remove it.", (W - 560) / 2, 300, 560, 28, C_DIM);
+		text_wrap_centred(fb, F20, "Tap Add to choose some, from a tuner on your network or from the internet. Touch and hold a station to move it, rename it or remove it.", (W - 560) / 2, 300, 560, 28, C_DIM);
 	}
 }
 
@@ -829,7 +912,11 @@ static void draw_ask(uint32_t *fb) {
 	fill_round(fb, 0, 0, W, H, 0, 0x000000, 153);
 	target(0, 0, W, H, T_SCRIM, 0);
 	if (ask.i < 0 || ask.i >= n_st) return;
-	const char *body = "Give it a name of your own, or remove it from your stations. You can add it again from Add.";
+	// where it comes from, which the card leaves out
+	char body[700];
+	struct station *a = &st[ask.i];
+	if (a->kind == K_TUNER) snprintf(body, sizeof body, "From the tuner, on %s.", a->value);
+	else snprintf(body, sizeof body, "From %s", a->value);
 	int lines = text_wrap(fb, F20, body, 0, 0, CARD_W - 2 * CARD_PAD, 28, C_DIM, false);
 	int ch = CARD_PAD + 36 + CARD_GAP + lines * 28 + CARD_GAP + BTN_H + CARD_PAD;
 	int x0 = (W - CARD_W) / 2, y0 = (H - ch) / 2;
@@ -883,6 +970,7 @@ static void rename_go(void) {
 static void station_remove(int i) {
 	if (i < 0 || i >= n_st) return;
 	if (i == playing) stop();
+	free(st[i].thumb);
 	memmove(&st[i], &st[i + 1], (size_t)(n_st - i - 1) * sizeof *st);
 	n_st--;
 	if (playing > i) playing--;
@@ -891,7 +979,7 @@ static void station_remove(int i) {
 
 /* ---- the frame ---- */
 
-static bool moving(void) { return sc[screen].anim.on; }
+static bool moving(void) { return sc[screen].anim.on || (screen == S_HOME && cards_moving); }
 
 static void draw(uint32_t *fb) {
 	n_targets = 0;
@@ -1006,6 +1094,28 @@ static void pointer(const struct pointer_ev *e) {
 		return;
 	}
 	if (!touch.down) return;
+	if (lift.i >= 0) { // a card lifted: it follows the finger, and nothing scrolls but by the edges
+		lift.fx = x;
+		lift.fy = y;
+		if (!lift.moved && hypot(x - lift.x0, y - lift.y0) > DRAG_PX) { lift.moved = true; lift.still_at = 0; }
+		if (e->kind != 2) { redraw(); return; }
+		touch.down = false;
+		touch.hold_at = 0;
+		int i = lift.i;
+		if (lift.moved) { // put down where it was going, settling there from where it's let go
+			st[i].ax = lift.fx - lift.gx;
+			st[i].ay = lift.fy - lift.gy + sc_pos(&sc[S_HOME]);
+			lift.i = -1;
+			station_move(i, lift.to);
+		} else { // let go without moving: its sheet
+			lift.i = -1;
+			ask.kind = ASK_STATION;
+			ask.i = i;
+		}
+		pressed = -1;
+		redraw();
+		return;
+	}
 	if (touch.nv == 4) { memmove(touch.vy, touch.vy + 1, 3 * sizeof *touch.vy); memmove(touch.vt, touch.vt + 1, 3 * sizeof *touch.vt); touch.nv = 3; }
 	touch.vy[touch.nv] = y; touch.vt[touch.nv] = e->ms; touch.nv++;
 	touch.x = x;
@@ -1087,6 +1197,7 @@ int main(int argc, char **argv) {
 		uint64_t now = now_ms();
 		if (need_frame && wl_frame_due()) timeout = 16;
 		if (touch.hold_at) { int t = touch.hold_at > now ? (int)(touch.hold_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
+		if (lift.still_at) { int t = lift.still_at > now ? (int)(lift.still_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
 		if (kb_repeat_at) { int t = kb_repeat_at > now ? (int)(kb_repeat_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
 		if (playing >= 0 && !held) { int t = beat_at > now ? (int)(beat_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
 		wl_before_poll();
@@ -1103,7 +1214,13 @@ int main(int argc, char **argv) {
 			if (search_take()) redraw();
 			logo_take();
 			int made = atomic_load(&logo_made);
-			if (made != logo_seen) { // a logo's come: the playing station's, if it hadn't one
+			static int thumbs_seen;
+			if (made != thumbs_seen) { // a logo's come: the cards without one look again
+				thumbs_seen = made;
+				for (int i = 0; i < n_st; i++) if (!st[i].thumb) st[i].thumb_tried = false;
+				redraw();
+			}
+			if (made != logo_seen) { // and the playing station's, if it hadn't one
 				logo_seen = made;
 				if (playing >= 0 && !held && !logo_sent) {
 					char p[300];
@@ -1133,12 +1250,29 @@ int main(int argc, char **argv) {
 			beat_at = now + 5000;
 			if (player_state() != P_FAILED) np_beat();
 		}
-		if (touch.hold_at && now >= touch.hold_at) { // held on a station: its sheet, and nothing more from this touch
+		if (touch.hold_at && now >= touch.hold_at) { // held on a station: it's lifted, to move it (or, held still, its sheet)
 			touch.hold_at = 0;
 			if (touch.down && pressed >= 0 && pressed < n_targets && targets[pressed].id == T_STATION) {
-				ask.kind = ASK_STATION;
-				ask.i = targets[pressed].arg;
+				int i = targets[pressed].arg;
+				double cx, cy;
+				cell_xy(i, &cx, &cy);
+				lift.i = lift.to = i;
+				lift.moved = false;
+				lift.gx = touch.x - cx;
+				lift.gy = touch.y - (cy - sc_pos(&sc[S_HOME]));
+				lift.fx = lift.x0 = touch.x;
+				lift.fy = lift.y0 = touch.y;
+				lift.still_at = now + 500;
 				pressed = -1;
+				redraw();
+			}
+		}
+		if (lift.still_at && now >= lift.still_at) { // held still: its sheet, the finger still down (letting go does nothing more)
+			lift.still_at = 0;
+			if (lift.i >= 0 && !lift.moved) {
+				ask.kind = ASK_STATION;
+				ask.i = lift.i;
+				lift.i = -1;
 				redraw();
 			}
 		}

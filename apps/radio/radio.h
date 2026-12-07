@@ -34,6 +34,7 @@ bool wl_pointer_next(struct pointer_ev *e); // queued pointer events, in order
 int draw_init(const char *sharedir);
 void fill(uint32_t *fb, int x, int y, int w, int h, uint32_t c);
 void fill_round(uint32_t *fb, int x, int y, int w, int h, int r, uint32_t c, int alpha); // alpha 0-255 over what's there
+void blit_round(uint32_t *fb, int x, int y, int side, const uint32_t *px, int r, int clip_y0, int clip_y1); // a square picture, its corners rounded
 enum { F14, F16, F20, F28, ICON24, ICON40, N_FONTS };
 int text_width(int font, const char *s);
 // text at x (its left), its line's middle at cy, cut to max_w with "..." (0: no limit); returns its width
@@ -70,6 +71,7 @@ bool np_picture(const char *path);       // the station's logo, a PNG file, as i
 /* ---- logo.c: stations' logos, made square for Now Playing ---- */
 #define LOGO_SIDE 360 // px, as Now Playing shows artwork
 bool logo_make(const uint8_t *d, size_t n, const char *path); // a logo (PNG, JPEG, WebP or SVG) to a square PNG at path; false if it can't be used
+uint32_t *logo_thumb(const char *path, int side); // a logo logo_make made, shrunk to side x side (0xRRGGBB, malloc'd); NULL if there's none
 void tz_country(char cc[3]);             // this OpenFrame's country (ISO code) by its time zone, or ""
 int np_told(void);                       // after np_fd() polls readable: 'p' stop for AirPlay, 'r' carry on, 0 nothing
 

@@ -57,6 +57,27 @@ void fill_round(uint32_t *fb, int x, int y, int w, int h, int r, uint32_t c, int
 	}
 }
 
+// A square picture (side x side, 0xRRGGBB) with rounded corners (radius r), shown only between rows clip_y0 and clip_y1
+void blit_round(uint32_t *fb, int x, int y, int side, const uint32_t *px, int r, int clip_y0, int clip_y1) {
+	for (int j = 0; j < side; j++) {
+		int sy = y + j;
+		if (sy < clip_y0 || sy >= clip_y1 || sy < 0 || sy >= H) continue;
+		for (int i = 0; i < side; i++) {
+			int sx = x + i;
+			if (sx < 0 || sx >= W) continue;
+			unsigned a = 255;
+			double cx = i < r ? r - 0.5 : i >= side - r ? side - r - 0.5 : -1;
+			double cy = j < r ? r - 0.5 : j >= side - r ? side - r - 0.5 : -1;
+			if (cx >= 0 && cy >= 0) {
+				double d = hypot(i - cx, j - cy) - (r - 0.5);
+				if (d >= 0.5) continue;
+				if (d > -0.5) a = (unsigned)(255 * (0.5 - d));
+			}
+			fb[sy * W + sx] = mix(fb[sy * W + sx], px[j * side + i], a);
+		}
+	}
+}
+
 /* ---- text ---- */
 
 static FT_Library ft;
@@ -199,7 +220,7 @@ int text_wrap(uint32_t *fb, int font, const char *s, int x, int cy, int w, int l
 			const char *q = p;
 			uint32_t cp = utf8_next(&q);
 			int a = glyph_adv(font, cp);
-			if (lw + a > w && brk) break;
+			if (lw + a > w && p != s) break; // (at the last space, or mid-word if there's none: an address)
 			if (cp == ' ') brk = p;
 			lw += a;
 			p = q;

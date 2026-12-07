@@ -229,6 +229,56 @@ bool logo_make(const uint8_t *d, size_t n, const char *path) {
 	return ok;
 }
 
+// Our own PNG back (write_png's: SIDE square, RGB, each row Sub-filtered, or unfiltered), each pixel of side x side the average of what it covers
+uint32_t *logo_thumb(const char *path, int side) {
+	FILE *f = fopen(path, "rb");
+	if (!f) return NULL;
+	uint8_t *d = malloc(1 << 20), *z = NULL, *raw = NULL;
+	uint32_t *out = NULL;
+	size_t n = d ? fread(d, 1, 1 << 20, f) : 0, zn = 0, row = SIDE * 3 + 1;
+	fclose(f);
+	if (n < 8 + 25 || memcmp(d, "\x89PNG\r\n\x1a\n", 8)) goto done;
+	for (size_t i = 8; i + 12 <= n;) {
+		uint32_t len = (uint32_t)d[i] << 24 | d[i + 1] << 16 | d[i + 2] << 8 | d[i + 3];
+		const uint8_t *t = d + i + 4, *body = d + i + 8;
+		if (len > n - i - 12) goto done;
+		if (!memcmp(t, "IHDR", 4) && (len != 13 || memcmp(body, "\0\0\x01\x68\0\0\x01\x68\x08\x02", 10))) goto done; // (360 x 360, 8-bit RGB: ours)
+		if (!memcmp(t, "IDAT", 4)) {
+			uint8_t *nz = realloc(z, zn + len);
+			if (!nz) goto done;
+			z = nz;
+			memcpy(z + zn, body, len);
+			zn += len;
+		}
+		i += 12 + len;
+	}
+	uLongf rn = row * SIDE;
+	if (!z || !(raw = malloc(rn)) || uncompress(raw, &rn, z, zn) != Z_OK || rn != row * SIDE) goto done;
+	for (int y = 0; y < SIDE; y++) {
+		uint8_t *r = raw + y * row;
+		if (r[0] == 1) for (int i = 3; i < SIDE * 3; i++) r[1 + i] = (uint8_t)(r[1 + i] + r[1 + i - 3]);
+		else if (r[0] != 0) goto done;
+	}
+	if (!(out = malloc((size_t)side * side * 4))) goto done;
+	for (int y = 0; y < side; y++)
+		for (int x = 0; x < side; x++) {
+			int sx0 = x * SIDE / side, sx1 = (x + 1) * SIDE / side, sy0 = y * SIDE / side, sy1 = (y + 1) * SIDE / side;
+			uint32_t acc[3] = { 0 }, cnt = 0;
+			for (int sy = sy0; sy < sy1; sy++)
+				for (int sx = sx0; sx < sx1; sx++) {
+					const uint8_t *p = raw + sy * row + 1 + sx * 3;
+					acc[0] += p[0], acc[1] += p[1], acc[2] += p[2], cnt++;
+				}
+			if (!cnt) cnt = 1;
+			out[y * side + x] = (acc[0] / cnt) << 16 | (acc[1] / cnt) << 8 | acc[2] / cnt;
+		}
+done:
+	free(d);
+	free(z);
+	free(raw);
+	return out;
+}
+
 // The country this OpenFrame's in, as its time zone says (zone.tab), or "" if it doesn't (UTC, say)
 void tz_country(char cc[3]) {
 	cc[0] = 0;
