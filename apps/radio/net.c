@@ -117,11 +117,11 @@ static const char *jstring(const char *p, char *out, size_t n) {
 // Past a value of any kind (for those we don't read: objects, arrays)
 static const char *skip(const char *p) {
 	p = ws(p);
-	if (*p == '"') { static char sink[8]; return jstring(p + 1, sink, sizeof sink); }
+	if (*p == '"') { char sink[8]; return jstring(p + 1, sink, sizeof sink); }
 	if (*p == '{' || *p == '[') {
 		int depth = 0;
 		while (*p) {
-			if (*p == '"') { static char sink[8]; p = jstring(p + 1, sink, sizeof sink); if (!p) return NULL; continue; }
+			if (*p == '"') { char sink[8]; p = jstring(p + 1, sink, sizeof sink); if (!p) return NULL; continue; }
 			if (*p == '{' || *p == '[') depth++;
 			else if (*p == '}' || *p == ']') { if (--depth == 0) return p + 1; }
 			p++;

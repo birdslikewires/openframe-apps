@@ -79,7 +79,16 @@ static bool is_svg(const uint8_t *d, size_t n) {
 		if (i + 4 <= n && !memcmp(d + i, "<svg", 4)) return true;
 		const char *end = i + 4 <= n && !memcmp(d + i, "<!--", 4) ? "-->" : i + 2 <= n && (!memcmp(d + i, "<?", 2) || !memcmp(d + i, "<!", 2)) ? ">" : NULL;
 		if (!end) return false;
-		const uint8_t *e = memmem(d + i, n - i, end, strlen(end));
+		size_t from = i;
+		if (*end == '>' && d[i + 1] == '!') { // a doctype with entities of its own, [ ... ], before its >
+			const uint8_t *gt = memchr(d + i, '>', n - i), *br = memchr(d + i, '[', n - i);
+			if (br && (!gt || br < gt)) {
+				const uint8_t *cb = memchr(br, ']', n - (size_t)(br - d));
+				if (!cb) return false;
+				from = (size_t)(cb - d);
+			}
+		}
+		const uint8_t *e = memmem(d + from, n - from, end, strlen(end));
 		if (!e) return false;
 		i = (size_t)(e - d) + strlen(end);
 	}

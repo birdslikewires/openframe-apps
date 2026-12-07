@@ -176,7 +176,7 @@ static void stations_load(void) {
 		char *e;
 		long k = place ? strtol(place, &e, 10) : -1;
 		st[i].slot = -1;
-		if (place && !*e && k >= 0 && k < SLOTS_MAX && station_at((int)k) < 0) st[i].slot = (int)k;
+		if (place && place[0] && !*e && k >= 0 && k < SLOTS_MAX && station_at((int)k) < 0) st[i].slot = (int)k;
 	}
 	fclose(f);
 	for (int i = 0; i < n_st; i++) if (st[i].slot < 0) st[i].slot = slot_free();
@@ -245,6 +245,7 @@ static atomic_int logo_made;  // goes up as each is done, so the loop can see if
 static bool logo_again;       // stations added while it looked: another look after
 static atomic_bool logo_unreached; // nothing could be reached for one (no internet yet): ...
 static uint64_t logo_retry_at;     // ... so another look then
+static int logo_wait = 60000;      // (a minute, then longer each time nothing's reached, up to half an hour)
 
 // Named by what it's for: a tuner station by the tuner's name for it, an internet one by its address
 static void logo_path(const struct station *s, char *p, size_t n) {
@@ -323,8 +324,9 @@ static void logo_take(void) {
 	if (atomic_load(&logo_state) != 2) return;
 	pthread_join(logo_th, NULL);
 	atomic_store(&logo_state, 0);
-	if (logo_again) { logo_again = false; logo_start(); }
-	else if (atomic_exchange(&logo_unreached, false)) logo_retry_at = now_ms() + 60000; // (in a minute: the network may be up by then)
+	if (logo_again) { logo_again = false; atomic_store(&logo_unreached, false); logo_start(); } // (looked at again now, so no wait)
+	else if (atomic_exchange(&logo_unreached, false)) { logo_retry_at = now_ms() + logo_wait; if (logo_wait < 1800000) logo_wait *= 2; } // (the network may be up by then)
+	else logo_wait = 60000;
 }
 
 /* ---- searching Radio Browser: on a thread ---- */
@@ -506,7 +508,7 @@ static void play_as(int i, bool by_itself) {
 	tries_until = retry_at = 0; // (the first station's tries are its own: set again after, for it)
 	np_line[0] = 0;
 	player_play(url, s->kind == K_TUNER);
-	last_state = player_state();
+	last_state = P_CONNECTING; // (a start that's failed already is news)
 	np_station(i, by_itself);
 	playing_keep(i);
 	beat_at = now_ms() + 5000;
@@ -585,6 +587,7 @@ static void station_place(int i, int to) {
 	if (o >= 0) st[o].slot = st[i].slot;
 	st[i].slot = to;
 	stations_save();
+	if (playing >= 0) playing_keep(playing); // (it, or the one it swapped with, may be what's playing)
 }
 
 // (up: the lifted copy; lit: the one it would swap with)
@@ -1310,11 +1313,12 @@ int main(int argc, char **argv) {
 	np_init();
 	disc_start();
 	logo_start();
-	// Reopened by the interface (the sound's output changed, say): on with what was playing, if anything was, behind what's showing.
+	// Reopened by the interface (the sound's output changed, say): on with what was playing, if anything was, behind what's showing (nothing, if nothing was).
 	// Opened: its first station, at once, and Now Playing showing it. Either tried again for a while if it fails, as it was started by itself.
 	int resume = -1;
 	const char *re = getenv("SPRITE_REOPENED");
-	if (re && !strcmp(re, "1")) {
+	bool reopened = re && !strcmp(re, "1");
+	if (reopened) {
 		char p[300];
 		snprintf(p, sizeof p, "%s/playing.txt", home_dir);
 		FILE *f = fopen(p, "r");
@@ -1324,6 +1328,8 @@ int main(int argc, char **argv) {
 	if (resume >= 0) {
 		play_as(resume, true);
 		if (playing == resume) tries_until = now_ms() + FIRST_TRIES_MS;
+	} else if (reopened) {
+		playing_keep(-1);
 	} else {
 		playing_keep(-1); // (anything kept is from before it was closed)
 		for (int i = 0; i < n_st; i++)
@@ -1394,7 +1400,7 @@ int main(int argc, char **argv) {
 				np_line[0] = 0;
 				redraw();
 			} else if (told == 'r' && playing >= 0 && held) {
-				play(playing);
+				play_as(playing, true); // (by itself: should AirPlay have started again meanwhile, it waits again)
 			}
 		}
 		now = now_ms();
@@ -1405,7 +1411,7 @@ int main(int argc, char **argv) {
 		if (retry_at && now >= retry_at) { // the first station again, the network up by now perhaps (and the tuner's address found, if it's moved)
 			retry_at = 0;
 			char url[700];
-			if (playing >= 0 && !held && player_state() == P_FAILED && station_url(playing, url, sizeof url)) { player_play(url, st[playing].kind == K_TUNER); last_state = player_state(); }
+			if (playing >= 0 && !held && player_state() == P_FAILED && station_url(playing, url, sizeof url)) { player_play(url, st[playing].kind == K_TUNER); last_state = P_CONNECTING; }
 		}
 		if (logo_retry_at && now >= logo_retry_at) { logo_retry_at = 0; logo_start(); }
 		if (touch.hold_at && now >= touch.hold_at) { // held on a station: it's lifted, to move it (or, held still, its sheet)
@@ -1442,5 +1448,7 @@ int main(int argc, char **argv) {
 	}
 	probe_cancel();
 	if (playing >= 0) { player_stop(); if (!held) np_end(); }
-	return 0;
+	// gone without exit()'s tidying up: a station's or an address's thread may still be in a name lookup, and FFmpeg's TLS taken down under it would crash on the way out
+	fflush(NULL);
+	_exit(0);
 }

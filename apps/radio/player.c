@@ -199,6 +199,7 @@ static int play_once(struct run *r) {
 	if (!codec) { set_err(r, "This station sends sound in a form we can't play."); result = -1; goto out; }
 	cc = avcodec_alloc_context3(codec);
 	if (!cc || avcodec_parameters_to_context(cc, fc->streams[si]->codecpar) < 0 || avcodec_open2(cc, codec, NULL) < 0) { set_err(r, "This station sends sound in a form we can't play."); result = -1; goto out; }
+	if (atomic_load(&r->stop)) { result = 0; goto out; } // (stopped while it connected: the sound's left for the next station)
 	int mixer = mixer_rate(), rate = mixer ? mixer : cc->sample_rate;
 	int pe = snd_pcm_open(&pcm, "default", SND_PCM_STREAM_PLAYBACK, 0);
 	if (pe < 0 || snd_pcm_set_params(pcm, SND_PCM_FORMAT_S16_LE, SND_PCM_ACCESS_RW_INTERLEAVED, 2, rate, 1, 500000) < 0) {
@@ -292,10 +293,10 @@ void player_stop(void) {
 	atomic_store(&r->stop, true);
 	// a moment for it to let go of the sound (the next station may want it: a DAC in Direct mode takes one at a time), then it's left to finish
 	struct timespec t;
-	clock_gettime(CLOCK_REALTIME, &t);
+	clock_gettime(CLOCK_MONOTONIC, &t); // (not the wall clock, which NTP may set back as the OpenFrame starts)
 	t.tv_nsec += 600 * 1000000L;
 	if (t.tv_nsec >= 1000000000L) { t.tv_sec++; t.tv_nsec -= 1000000000L; }
-	if (pthread_timedjoin_np(r->th, NULL, &t) == 0) free(r);
+	if (pthread_clockjoin_np(r->th, NULL, CLOCK_MONOTONIC, &t) == 0) free(r);
 	else { pthread_detach(r->th); let_go(r); }
 }
 
