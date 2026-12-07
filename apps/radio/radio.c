@@ -236,7 +236,7 @@ static bool disc_take(void) {
 
 /* ---- logos: looked for on a thread, for the stations without one, and kept in logos/ ---- */
 
-struct logo_job { char path[300]; int kind; char name[128]; char url[512]; char hint[512]; };
+struct logo_job { char path[300]; int kind; char name[128]; char url[512]; char hint[512]; bool had, changed; }; // (had: a logo already, looked at again for a new one. changed: made, by the thread)
 static struct logo_job *ljobs;
 static int n_ljobs;
 static pthread_t logo_th;
@@ -246,6 +246,8 @@ static bool logo_again;       // stations added while it looked: another look af
 static atomic_bool logo_unreached; // nothing could be reached for one (no internet yet): ...
 static uint64_t logo_retry_at;     // ... so another look then
 static int logo_wait = 60000;      // (a minute, then longer each time nothing's reached, up to half an hour)
+static uint64_t logo_check_at;     // the hourly look for any due (a day on for one with none, a week on for one with one)
+#define LOGO_CHECK_MS 3600000
 
 // Named by what it's for: a tuner station by the tuner's name for it, an internet one by its address
 static void logo_path(const struct station *s, char *p, size_t n) {
@@ -254,13 +256,25 @@ static void logo_path(const struct station *s, char *p, size_t n) {
 	snprintf(p, n, "%s/logos/%016llx.png", home_dir, (unsigned long long)h);
 }
 
-// None yet, or none found over a week ago (an empty file says we looked): worth a look
+// The clock's been set (the OpenFrame has no clock battery: it's far behind till the network's time comes)
+static bool clock_set(void) { return time(NULL) > 1767225600; } // (2026)
+static bool same_day(time_t a, time_t b) {
+	struct tm x, y;
+	localtime_r(&a, &x);
+	localtime_r(&b, &y);
+	return x.tm_year == y.tm_year && x.tm_yday == y.tm_yday;
+}
+
+// Worth a look: none looked for yet, none found but not looked for today (an empty file says we looked), or one a week old (the station may have a new one)
 static bool logo_wanted(const struct station *s) {
 	char p[300];
 	struct stat sb;
 	logo_path(s, p, sizeof p);
 	if (stat(p, &sb) < 0) return true;
-	return sb.st_size == 0 && time(NULL) - sb.st_mtime > 7 * 24 * 3600;
+	if (!clock_set()) return false;
+	time_t now = time(NULL);
+	if (sb.st_size == 0) return !same_day(sb.st_mtime, now);
+	return now - sb.st_mtime > 7 * 24 * 3600;
 }
 
 #define LOGO_TRIES 4 // pictures fetched for a station, at most, before giving up on it
@@ -283,9 +297,11 @@ static void *logo_run(void *a) {
 			if (d) { fetched = true; made = logo_make(d, len, jb->path); }
 			free(d);
 		}
-		// none: we looked, and won't again for a while. Unless nothing could be reached (no internet yet, as Radio opens at startup): then it's looked for again next time
-		if (!made && (reached || fetched)) { unlink(jb->path); FILE *f = fopen(jb->path, "w"); if (f) fclose(f); }
-		else if (!made) atomic_store(&logo_unreached, true);
+		// none: we looked, and won't again till tomorrow (or, one it had already kept, for a week). Unless nothing could be reached (no internet yet, as Radio opens at startup): then it's looked for again soon
+		if (made) jb->changed = true;
+		else if ((reached || fetched) && jb->had) utimensat(AT_FDCWD, jb->path, NULL, 0);
+		else if (reached || fetched) { unlink(jb->path); FILE *f = fopen(jb->path, "w"); if (f) fclose(f); }
+		else atomic_store(&logo_unreached, true);
 		atomic_fetch_add(&logo_made, 1);
 		poke();
 	}
@@ -295,13 +311,16 @@ static void *logo_run(void *a) {
 	return NULL;
 }
 
-static void logo_start(void) {
-	if (atomic_load(&logo_state)) { logo_again = true; return; }
+// first: a station to look for before the rest (just chosen), or -1
+static int logo_first = -1;
+static void logo_start(int first) {
+	if (atomic_load(&logo_state)) { logo_again = true; if (first >= 0) logo_first = first; return; }
 	free(ljobs);
 	ljobs = NULL;
 	n_ljobs = 0;
-	for (int i = 0; i < n_st; i++) {
-		if (!logo_wanted(&st[i])) continue;
+	for (int k = -1; k < n_st; k++) {
+		int i = k < 0 ? first : k;
+		if (i < 0 || i >= n_st || (k >= 0 && i == first) || !logo_wanted(&st[i])) continue;
 		struct logo_job *nj = realloc(ljobs, (size_t)(n_ljobs + 1) * sizeof *ljobs);
 		if (!nj) break;
 		ljobs = nj;
@@ -311,6 +330,9 @@ static void logo_start(void) {
 		snprintf(jb->name, sizeof jb->name, "%s", st[i].kind == K_TUNER ? st[i].own : st[i].name);
 		snprintf(jb->url, sizeof jb->url, "%s", st[i].kind == K_WEB ? st[i].value : "");
 		snprintf(jb->hint, sizeof jb->hint, "%s", st[i].hint);
+		struct stat sb;
+		jb->had = stat(jb->path, &sb) == 0 && sb.st_size > 0;
+		jb->changed = false;
 	}
 	if (!n_ljobs) return;
 	char d[300];
@@ -320,11 +342,13 @@ static void logo_start(void) {
 	if (pthread_create(&logo_th, NULL, logo_run, NULL) != 0) atomic_store(&logo_state, 0);
 }
 
+static void logos_replaced(void);
 static void logo_take(void) {
 	if (atomic_load(&logo_state) != 2) return;
 	pthread_join(logo_th, NULL);
 	atomic_store(&logo_state, 0);
-	if (logo_again) { logo_again = false; atomic_store(&logo_unreached, false); logo_start(); } // (looked at again now, so no wait)
+	logos_replaced();
+	if (logo_again) { logo_again = false; atomic_store(&logo_unreached, false); int f = logo_first; logo_first = -1; logo_start(f); } // (looked at again now, so no wait)
 	else if (atomic_exchange(&logo_unreached, false)) { logo_retry_at = now_ms() + logo_wait; if (logo_wait < 1800000) logo_wait *= 2; } // (the network may be up by then)
 	else logo_wait = 60000;
 }
@@ -469,6 +493,25 @@ static void np_station(int i, bool by_itself) {
 	logo_seen = atomic_load(&logo_made);
 }
 
+// Logos made in place of ones kept (looked at again after a week): the cards showing them read them again, and Now Playing's given the new one
+static void logos_replaced(void) {
+	bool any = false;
+	for (int j = 0; j < n_ljobs; j++) {
+		if (!ljobs[j].had || !ljobs[j].changed) continue;
+		for (int i = 0; i < n_st; i++) {
+			char p[300];
+			logo_path(&st[i], p, sizeof p);
+			if (strcmp(p, ljobs[j].path)) continue;
+			free(st[i].thumb);
+			st[i].thumb = NULL;
+			st[i].thumb_tried = false;
+			if (i == playing && !held) logo_sent = np_picture(p);
+			any = true;
+		}
+	}
+	if (any) redraw();
+}
+
 static bool station_url(int i, char *url, size_t n) {
 	struct station *s = &st[i];
 	if (s->kind == K_TUNER) {
@@ -514,7 +557,11 @@ static void play_as(int i, bool by_itself) {
 	beat_at = now_ms() + 5000;
 	redraw();
 }
-static void play(int i) { play_as(i, false); }
+// Chosen by a finger: its logo looked for now if it's due (not looked for today), so it comes as it plays
+static void play(int i) {
+	play_as(i, false);
+	if (i >= 0 && i < n_st && logo_wanted(&st[i])) logo_start(i);
+}
 
 static void stop(void) {
 	tries_until = retry_at = 0;
@@ -972,7 +1019,7 @@ static void probe_news(void) {
 	}
 	int ni = station_add(K_WEB, name, field, NULL);
 	stations_save();
-	logo_start();
+	logo_start(-1);
 	screen = S_HOME;
 	pressed = -1;
 	if (ni >= 0) { // (to it, if it's below what shows)
@@ -1153,7 +1200,7 @@ static void tap(struct target *t) {
 		struct tuner_channel *c = &tuner.ch[t->arg];
 		int i = find_station(K_TUNER, c->number);
 		if (i >= 0) station_remove(i);
-		else { station_add(K_TUNER, c->name, c->number, tuner.base); stations_save(); logo_start(); }
+		else { station_add(K_TUNER, c->name, c->number, tuner.base); stations_save(); logo_start(-1); }
 		redraw();
 		break;
 	}
@@ -1166,7 +1213,7 @@ static void tap(struct target *t) {
 			int ni = station_add(K_WEB, f->name, f->url, NULL);
 			if (ni >= 0) snprintf(st[ni].hint, sizeof st[ni].hint, "%s", f->logo);
 			stations_save();
-			logo_start();
+			logo_start(-1);
 			// (Radio Browser asks apps to say when a station's chosen: how it knows which are listened to)
 			char *u = strdup(f->uuid);
 			pthread_t ct;
@@ -1312,7 +1359,8 @@ int main(int argc, char **argv) {
 	player_init(wake_fd);
 	np_init();
 	disc_start();
-	logo_start();
+	logo_start(-1);
+	logo_check_at = now_ms() + LOGO_CHECK_MS;
 	// Reopened by the interface (the sound's output changed, say): on with what was playing, if anything was, behind what's showing (nothing, if nothing was).
 	// Opened: its first station, at once, and Now Playing showing it. Either tried again for a while if it fails, as it was started by itself.
 	int resume = -1;
@@ -1354,6 +1402,7 @@ int main(int argc, char **argv) {
 		if (need_frame && wl_frame_due()) timeout = 16;
 		if (touch.hold_at) { int t = touch.hold_at > now ? (int)(touch.hold_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
 		if (lift.still_at) { int t = lift.still_at > now ? (int)(lift.still_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
+		{ int t = logo_check_at > now ? (int)(logo_check_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
 		if (kb_repeat_at) { int t = kb_repeat_at > now ? (int)(kb_repeat_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
 		if (playing >= 0 && !held) { int t = beat_at > now ? (int)(beat_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
 		if (retry_at) { int t = retry_at > now ? (int)(retry_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
@@ -1413,7 +1462,8 @@ int main(int argc, char **argv) {
 			char url[700];
 			if (playing >= 0 && !held && player_state() == P_FAILED && station_url(playing, url, sizeof url)) { player_play(url, st[playing].kind == K_TUNER); last_state = P_CONNECTING; }
 		}
-		if (logo_retry_at && now >= logo_retry_at) { logo_retry_at = 0; logo_start(); }
+		if (logo_retry_at && now >= logo_retry_at) { logo_retry_at = 0; logo_start(-1); }
+		if (now >= logo_check_at) { logo_check_at = now + LOGO_CHECK_MS; logo_start(-1); } // (any due: a day on for one with none, a week on for one with one)
 		if (touch.hold_at && now >= touch.hold_at) { // held on a station: it's lifted, to move it (or, held still, its sheet)
 			touch.hold_at = 0;
 			if (touch.down && pressed >= 0 && press.id == T_STATION && press.arg >= 0 && press.arg < n_st) {
