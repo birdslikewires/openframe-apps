@@ -414,7 +414,7 @@ static void draw_home(uint32_t *fb) {
 	right -= button(fb, right - button_w("Add"), HEAD_Y, "Add", playing >= 0 ? 1 : 0, T_ADD, 0) + 20;
 	if (playing >= 0 && !held) button(fb, right - button_w("Stop"), HEAD_Y, "Stop", 0, T_STOP, 0);
 	if (!n_st) {
-		icon(fb, ICON40, "radio", W / 2 - 20, 190, C_DIM);
+		icon(fb, ICON40, "boom-box", W / 2 - 20, 190, C_DIM);
 		const char *t = "No stations yet";
 		text(fb, F28, t, (W - text_width(F28, t)) / 2, 250, C_TEXT, 0, 0, H);
 		text_wrap_centred(fb, F20, "Tap Add to choose some, from a tuner on your network or from the internet. Touch and hold a station to rename or remove it.", (W - 560) / 2, 300, 560, 28, C_DIM);

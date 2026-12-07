@@ -1,6 +1,6 @@
 # Radio, as the interface shows and runs it: the owner's stations, from an HDHomeRun tuner on the network (found by a broadcast to UDP 65001) and from the internet (Radio Browser's directory, or an address), played through ALSA. It plays on behind the home screen, tells Now Playing what's playing (UDP to 127.0.0.1:5555), and stops for AirPlay when it's told to. It needs the network, and sound to play.
 name=Radio
 exec=/usr/lib/ofapp-radio/radio
-icon=radio
+icon=boom-box
 color=c0392b
 allow=network sound
