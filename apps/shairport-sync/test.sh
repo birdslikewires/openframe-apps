@@ -8,6 +8,16 @@ grep -qa 'Could not malloc metadata multicast socket buffer' "$P/shairport-sync"
 printf '%s\n' 'PRETTY_HOSTNAME="Andy\"s \\ \${den} %h Kitchen"' > "$HOME/machine-info"
 OF_MACHINE_INFO="$HOME/machine-info" "$P/shairport-sync-service" --config
 grep -qF 'name = "Andy\"s \\ $${den} %' "$HOME/shairport-sync.conf" || { echo "name not as expected:"; cat "$HOME/shairport-sync.conf"; exit 1; }
+# a name that's a hostname already has no PRETTY_HOSTNAME: the hostname's used; and a unit never named, OpenFrame
+rm "$HOME/machine-info"; echo kitchen > "$HOME/hostname"
+OF_MACHINE_INFO="$HOME/machine-info" OF_HOSTNAME="$HOME/hostname" "$P/shairport-sync-service" --config
+grep -qF 'name = "kitchen"' "$HOME/shairport-sync.conf" || { echo "hostname not used as the name:"; cat "$HOME/shairport-sync.conf"; exit 1; }
+echo openframe > "$HOME/hostname"
+OF_MACHINE_INFO="$HOME/machine-info" OF_HOSTNAME="$HOME/hostname" "$P/shairport-sync-service" --config
+grep -qF 'name = "OpenFrame"' "$HOME/shairport-sync.conf" || { echo "an unnamed OpenFrame isn't OpenFrame:"; cat "$HOME/shairport-sync.conf"; exit 1; }
+# (back to the awkward name, for shairport-sync to read)
+printf '%s\n' 'PRETTY_HOSTNAME="Andy\"s \\ \${den} %h Kitchen"' > "$HOME/machine-info"
+OF_MACHINE_INFO="$HOME/machine-info" "$P/shairport-sync-service" --config
 # (--displayConfig shows the settings, then carries on till there's no avahi to announce it: so the timeout)
 out=$(timeout 10 "$P/shairport-sync" -c "$HOME/shairport-sync.conf" --displayConfig 2>&1) || true # (it stops for want of avahi, or the timeout)
 if ! grep -q 'Kitchen' <<< "$out" || grep -qi 'environment-variable\|is not set\|configuration file.*error' <<< "$out"; then

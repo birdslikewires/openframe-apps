@@ -3,23 +3,30 @@
 #
 # nqptp alone holds the right to open low ports (the service's lowports, for PTP's 319 and 320): it's started first, and then this script runs itself again without that right (setpriv), for everything else: working out the settings, amixer, shairport-sync, and watching. If either program ends, so does the service, and the helper starts it again.
 #
-# shairport-sync's settings are written afresh into $HOME (the service's own folder) as it starts, and again whenever what they're made from changes: the OpenFrame's name as written in Settings, under About (/etc/machine-info, from openframe-scripts), and where its sound goes (/etc/asound.conf, from of-audio). Then shairport-sync alone starts again, the new way, rather than the service failing and being restarted (which the helper allows only five times in ten minutes).
+# shairport-sync's settings are written afresh into $HOME (the service's own folder) as it starts, and again whenever what they're made from changes: the OpenFrame's name as written in Settings, under About (/etc/machine-info, from openframe-scripts, or /etc/hostname for a name that's a hostname already), and where its sound goes (/etc/asound.conf, from of-audio). Then shairport-sync alone starts again, the new way, rather than the service failing and being restarted (which the helper allows only five times in ten minutes).
 #
 #   shairport-sync-service            the service
 #   shairport-sync-service --config   only write the settings (test.sh)
 D=/usr/lib/ofapp-shairport-sync
 ASOUND=/etc/asound.conf
 INFO=${OF_MACHINE_INFO:-/etc/machine-info}
+# (the file, not the hostname command: the service has a hostname of its own, ProtectHostname's, as it was when the service started)
+HOSTFILE=${OF_HOSTNAME:-/etc/hostname}
 
 # A value in shairport-sync's settings, in double quotes: libconfig's \ and " escaped; ${ written as $${, as shairport-sync otherwise reads ${NAME} as an environment variable (and stops if there's none); and %h, %H, %v and %V, which it puts the hostname or its version in place of (in the name), broken with a zero-width space, as there's no escape for them
 esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g; s/\${/$${/g; s/%\([hHvV]\)/%\xe2\x80\x8b\1/g'; }
 
 # What the settings are made from, to see it change (cksum of the files, not of a redirect: a missing file's error would be logged at every look)
-sources() { cksum "$ASOUND" "$INFO" 2>/dev/null; }
+sources() { cksum "$ASOUND" "$INFO" "$HOSTFILE" 2>/dev/null; }
 
 write_config() {
 	local name general_vol alsa_vol card control c n names=()
 	name=$(sed -n 's/^PRETTY_HOSTNAME=//p' "$INFO" 2>/dev/null | sed 's/^"\(.*\)"$/\1/; s/\\\(.\)/\1/g')
+	# A name that's a hostname already (kitchen) is kept only as the hostname (name-settings writes no PRETTY_HOSTNAME for it), and the interface shows the hostname: so does AirPlay. Never named (openframe): OpenFrame.
+	if [ -z "$name" ]; then
+		name=$(head -n 1 "$HOSTFILE" 2>/dev/null)
+		[ "$name" = openframe ] && name=""
+	fi
 	[ -n "$name" ] || name=OpenFrame
 	# The volume. Mixed (the speaker, or a DAC whose volume the OpenFrame sets), the sender's volume is the OpenFrame's: shairport-sync sets the card's own volume control (the one Settings and the status bar set, found as of-audio finds it: Master, PCM, Speaker or Headphone, else the first with a volume, which is of-audio's software one, OpenFrame, on a DAC with none of its own: a playback volume, or one ALSA calls just a volume, as it does OpenFrame, having no Playback in its name) and leaves the sound as it is. Direct to a DAC (ALSA's default is the DAC itself), the sender's volume is ignored altogether, so nothing changes the sound on its way. Without a control to set (someone's own asound.conf, say), shairport-sync's own volume.
 	general_vol='ignore_volume_control = "yes";' alsa_vol=""
