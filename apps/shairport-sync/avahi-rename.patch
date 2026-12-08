@@ -1,0 +1,24 @@
+--- a/mdns/mdns_avahi.c
++++ b/mdns/mdns_avahi.c
+@@ -220,6 +220,21 @@
+       debug(1, "avahi attempt to free a NULL service name");
+     service_name = n;
+ 
++    /* The AirPlay 2 service is in the same group, and its name (without the
++     * AirPlay 1 name's MAC address) is the one that collides with another
++     * receiver of the same name: renamed too, or it collides again for ever */
++    if (ap2_service_name) {
++      char *n2 = avahi_alternative_service_name(ap2_service_name);
++      if (n2) {
++        char *d = strdup(n2);
++        avahi_free(n2);
++        if (d) {
++          free(ap2_service_name);
++          ap2_service_name = d;
++        }
++      }
++    }
++
+     debug(2, "avahi: service name collision, renaming service to '%s'", service_name);
+ 
+     /* And try to recreate the services */

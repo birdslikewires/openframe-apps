@@ -26,6 +26,9 @@ tar -xzf "nqptp-$NQPTP.tar.gz"
 
 # shairport-sync: ALSA out, announced through avahi, AirPlay 2, and its metadata (what's playing, and its artwork) for the OpenFrame's interface, over UDP (metadata-multicast, which sends to any address, 127.0.0.1 here)
 tar -xzf "shairport-sync-$UPSTREAM.tar.gz"
+# avahi-rename.patch: a second receiver with the same name (two OpenFrames, both called OpenFrame) renamed only its AirPlay 1 service on the collision, not its AirPlay 2 one, which collided again every second for ever and was never announced, so it couldn't be found. Both are renamed now (OpenFrame #2). Shairport Sync's development branch has its own fix, with each service renamed by itself, for its next release.
+patch -d "shairport-sync-$UPSTREAM" -p1 < "$RECIPE/avahi-rename.patch"
+cp "$RECIPE/avahi-rename.patch" "$SOURCES/"
 # shairport-sync stops if nqptp's shared memory isn't the version it was built for: a newer Shairport Sync (update.sh brings them) may need a newer nqptp, pinned here
 shm() { sed -n 's/^#define NQPTP_SHM_STRUCTURES_VERSION \([0-9]*\).*/\1/p' "$1/nqptp-shm-structures.h"; }
 [ -n "$(shm "nqptp-$NQPTP")" ] && [ "$(shm "nqptp-$NQPTP")" = "$(shm "shairport-sync-$UPSTREAM")" ] ||
