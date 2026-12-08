@@ -44,6 +44,14 @@ allow=network
   option.remote.off=-w -1 -r -1 -e -1
   ```
 
+- A service can have options too, set from the cog beside its switch in Settings, Services, and it's started again when one changes. Its options can be switches, as above, or something typed, with `option.<name>.type=text`. With `type=name` it's a name, and empty means the OpenFrame's own name. A typed option reaches the service as the environment variable `SPRITE_OPTION_<NAME>`, its name in capitals, and not at all while it's empty. [shairport-sync](shairport-sync/)'s name on AirPlay is one:
+
+  ```
+  option.name=Name on AirPlay
+  option.name.type=name
+  option.name.note=As iPhones, iPads and Macs list it. Leave it empty to use the OpenFrame's name.
+  ```
+
 Every app runs in a sandbox, as a user of its own. It can't write to the system, can't see `/home` or OF-BOOT, and has one folder of its own to keep things in, its `$HOME` at `/var/lib/sprite-apps/<id>`. Its memory and processes are limited too.
 
 ## shop.txt

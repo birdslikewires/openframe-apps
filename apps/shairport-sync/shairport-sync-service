@@ -3,7 +3,7 @@
 #
 # nqptp alone holds the right to open low ports (the service's lowports, for PTP's 319 and 320): it's started first, and then this script runs itself again without that right (setpriv), for everything else: working out the settings, amixer, shairport-sync, and watching. If either program ends, so does the service, and the helper starts it again.
 #
-# shairport-sync's settings are written afresh into $HOME (the service's own folder) as it starts, and again whenever what they're made from changes: the OpenFrame's name as written in Settings, under About (/etc/machine-info, from openframe-scripts, or /etc/hostname for a name that's a hostname already), and where its sound goes (/etc/asound.conf, from of-audio). Then shairport-sync alone starts again, the new way, rather than the service failing and being restarted (which the helper allows only five times in ten minutes).
+# shairport-sync's settings are written afresh into $HOME (the service's own folder) as it starts, and again whenever what they're made from changes: the name on AirPlay, as set in the service's settings in Settings, Services (SPRITE_OPTION_NAME, from the helper, which starts the service again with a new one), or if that's empty, the OpenFrame's name as written in Settings, under About (/etc/machine-info, from openframe-scripts, or /etc/hostname for a name that's a hostname already), and where its sound goes (/etc/asound.conf, from of-audio). Then shairport-sync alone starts again, the new way, rather than the service failing and being restarted (which the helper allows only five times in ten minutes).
 #
 #   shairport-sync-service            the service
 #   shairport-sync-service --config   only write the settings (test.sh)
@@ -21,7 +21,8 @@ sources() { cksum "$ASOUND" "$INFO" "$HOSTFILE" 2>/dev/null; }
 
 write_config() {
 	local name general_vol alsa_vol card control c n names=()
-	name=$(sed -n 's/^PRETTY_HOSTNAME=//p' "$INFO" 2>/dev/null | sed 's/^"\(.*\)"$/\1/; s/\\\(.\)/\1/g')
+	name=${SPRITE_OPTION_NAME:-}
+	[ -n "$name" ] || name=$(sed -n 's/^PRETTY_HOSTNAME=//p' "$INFO" 2>/dev/null | sed 's/^"\(.*\)"$/\1/; s/\\\(.\)/\1/g')
 	# A name that's a hostname already (kitchen) is kept only as the hostname (name-settings writes no PRETTY_HOSTNAME for it), and the interface shows the hostname: so does AirPlay. Never named (openframe): OpenFrame.
 	if [ -z "$name" ]; then
 		name=$(head -n 1 "$HOSTFILE" 2>/dev/null)

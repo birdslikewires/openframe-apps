@@ -6,3 +6,7 @@ color=2f6f73
 kind=service
 memory=64
 allow=network sound lowports
+# its name on AirPlay, the OpenFrame's own unless it's given one here
+option.name=Name on AirPlay
+option.name.type=name
+option.name.note=As iPhones, iPads and Macs list it. Leave it empty to use the OpenFrame's name.
