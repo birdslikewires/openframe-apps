@@ -1,3 +1,4 @@
+5.6.3-26.12.4	AirPlay can use a name of its own, set from the cog beside Shairport Sync in Settings, Services. Left empty, it's the OpenFrame's name.
 5.6.3-26.12.3	AirPlay uses the OpenFrame's name as Settings shows it, and follows it when it's changed.
 5.6.3-26.12.2	A second OpenFrame with the same name now appears as an AirPlay speaker too, as "OpenFrame #2".
 5.6.3-26.11.8	Through the mixer to a USB DAC, an iPhone's or iPad's volume now sets the OpenFrame's own volume, as it does on the built-in speakers, rather than a separate one.
