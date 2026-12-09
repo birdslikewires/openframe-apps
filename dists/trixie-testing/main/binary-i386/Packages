@@ -58,3 +58,32 @@ X-Sprite-Kind: app
 X-Sprite-Licence: GPL-3.0-or-later
 X-Sprite-Name: Radio
 
+Package: ofapp-shairport-sync
+Version: 5.8.1-26.12.6
+Architecture: i386
+Maintainer: OpenFrame Project <noreply@openbeak.net>
+Installed-Size: 1922
+Depends: libasound2t64 (>= 1.0.27), libavahi-client3 (>= 0.6.16), libavahi-common3 (>= 0.6.16), libc6 (>= 2.38), libconfig11 (>= 1.7.3), libgcc-s1 (>= 7), libgcrypt20 (>= 1.11.0), libplist-2.0-4 (>= 2.3.0), libpopt0 (>= 1.14), libsodium23 (>= 1.0.8), libsoxr0 (>= 0.1.0), libssl3t64 (>= 3.0.0), libuuid1 (>= 2.31.1), avahi-daemon, alsa-utils
+Filename: pool/trixie-testing/ofapp-shairport-sync_5.8.1-26.12.6_i386.deb
+Size: 662448
+MD5sum: f6244fceb7e5507f4dcd83214c152a86
+SHA1: c625952ceae62eb1a252105945daeaf1b6c8ec34
+SHA256: 4d417a48cba05377ad3dff6a9fd2494fdff40736bc029f837a28a3d9cdc0a252
+Section: misc
+Priority: optional
+Homepage: https://github.com/mikebrady/shairport-sync
+Description: Play music from an iPhone, iPad or Mac.
+ Shairport Sync makes the OpenFrame an AirPlay 2 speaker. Choose it on an iPhone, iPad or Mac, and the music plays here, on the OpenFrame's own speaker or its USB DAC.
+ .
+ Several speakers can play together in time, so the OpenFrame can join HomePods, other AirPlay speakers or more OpenFrames around the house, all in step.
+ .
+ It appears under the OpenFrame's name, or a name of its own, set from the cog beside it in Settings, Services. It runs in the background, whatever is on the screen.
+X-Sprite-Allow: network sound lowports
+X-Sprite-Author: Mike Brady and the Shairport Sync contributors
+X-Sprite-Color: 2f6f73
+X-Sprite-Community: https://github.com/mikebrady/shairport-sync/discussions
+X-Sprite-Icon: speaker
+X-Sprite-Kind: service
+X-Sprite-Licence: MIT, LGPL-2.1+ and GPL-2
+X-Sprite-Name: Shairport Sync
+
