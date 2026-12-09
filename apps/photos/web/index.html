@@ -108,11 +108,11 @@ function el(tag, props, ...kids) {
 	return e;
 }
 function count(n) { return n === 1 ? "1 photo" : n + " photos"; }
-function size(b) { return b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.floor(b / 1e6) + " MB"; }
-// How much of the room on the OpenFrame is used, as on its screen: "178 of 256 MB used" over a bar (amber once there's no room for another photo, at about 160 KB each)
+// The room on the OpenFrame, as on its screen: "Room for 640 more" (photos) over a bar, the part used filled (amber, and "No more room", once there's no room for another, at about 80 KB each, as Photos' PHOTO_BYTES)
 function roomParts(free, total) {
-	const f = size(total - free), t = size(total), fu = f.split(" ")[1], tu = t.split(" ")[1];
-	return { line: (fu === tu ? f.split(" ")[0] : f) + " of " + t + " used", used: total > 0 ? 1 - free / total : 0, full: free < 160000 };
+	const n = Math.floor(free / 80000);
+	const line = n < 1 ? "No more room" : "Room for " + (n < 20 ? n : n < 100 ? n - n % 5 : n < 1000 ? n - n % 10 : n - n % 50) + " more"; // (photos, rounded)
+	return { line: line, used: total > 0 ? 1 - free / total : 0, full: n < 1 };
 }
 function showRoom(free, total) {
 	const r = document.querySelector(".room");
@@ -465,7 +465,7 @@ async function send(files) {
 		if (r.status === 200 && r.body.skipped) there++;
 		else if (r.status === 200) ok++;
 		else if (r.status === 415) wrong++;
-		else if (r.status === 507) problem = "Your OpenFrame is full, so we stopped.";
+		else if (r.status === 507) problem = "No more room for photos, so we stopped.";
 		else if (r.status === 401) { sending = false; status(null); showLogin("You were disconnected. Enter the PIN again to carry on."); return; }
 		else problem = "Something went wrong sending " + files[i].name + ", so we stopped.";
 	}

@@ -303,11 +303,12 @@ static bool import_one(void *c, const char *rel, const char *album, const struct
 	if (im->counting) { j->total++; return true; }
 	char src[2048];
 	snprintf(src, sizeof src, "%s/%s", j->path, rel);
+	bool ok = true, shrink = img_too_big(src); // (bigger than the screen: kept at its size, as a JPEG)
+	trash_room_for((shrink ? 256 * 1024 : (long long)st->st_size) + 64 * 1024); // (kept at the screen's size, it's well under 256 KB; and its album)
 	int dir = open_album_dir(im->lib_fd, album, false);
 	if (dir < 0) { j->error = errno == ENOSPC || errno == EDQUOT ? ERR_FULL : ERR_WRITE; return false; }
 	const char *base = strrchr(rel, '/') ? strrchr(rel, '/') + 1 : rel;
 	char name[300], want[300];
-	bool ok = true, shrink = img_too_big(src); // (bigger than the screen: kept at its size, as a JPEG)
 	const char *dot = strrchr(base, '.');
 	if (shrink && dot && !strcasecmp(dot, ".png")) snprintf(want, sizeof want, "%.*s.jpg", (int)(dot - base), base);
 	else snprintf(want, sizeof want, "%s", base);

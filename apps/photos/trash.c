@@ -10,6 +10,8 @@
 // and a photo deleted then would be removed as soon as the clock was put right. One deleted before
 // the clock's right gets its .when (and its 30 days) when it is, and nothing's removed till then.
 // When there's no room for even that (the owner's folder full), deleting asks to delete for good.
+// And when there's no room for a new photo (imported, or sent from a phone), what's been deleted is
+// removed for good, the oldest first, as much as it takes (trash_room_for): deleted is fair game.
 //
 // Used from the main thread and the page's threads alike: everything here is in the file system,
 // so they don't share memory, and renames keep each step whole.
@@ -22,6 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -270,6 +273,42 @@ void trash_purge(void) {
 	struct trashed *t;
 	trash_list(&t);
 	free(t);
+}
+
+// What's been deleted takes, in bytes: room for new photos too (trash_room_for)
+long long trash_bytes(void) {
+	struct trashed *t;
+	int n = trash_list(&t);
+	long long b = 0;
+	for (int i = 0; i < n; i++) b += t[i].size;
+	free(t);
+	return b;
+}
+
+// The room left in the owner's folder (its quota's, as statfs gives it), in bytes; -1 if it can't be told
+static long long room_left(void) {
+	struct statvfs s;
+	return statvfs(lib.root, &s) == 0 ? (long long)s.f_bavail * (long long)s.f_frsize : -1;
+}
+
+// Room for bytes more, made if need be by removing what's been deleted, the oldest first, till there is.
+// False if there still isn't (or nothing's been deleted to remove).
+bool trash_room_for(long long bytes) {
+	long long have = room_left();
+	if (have < 0 || have >= bytes) return true;
+	struct trashed *t;
+	int n = trash_list(&t); // (newest first)
+	int root = root_open(), del = root >= 0 ? deleted_dir(root, false) : -1;
+	if (root >= 0) close(root);
+	int gone = 0;
+	for (int i = n - 1; i >= 0 && del >= 0 && have < bytes; i--, gone++) {
+		batch_remove(del, t[i].id);
+		have = room_left();
+	}
+	if (del >= 0) close(del);
+	free(t);
+	if (gone) fprintf(stderr, "photos: %d deleted photo%s removed for good, to make room\n", gone, gone == 1 ? "" : "s");
+	return have >= bytes;
 }
 
 // Back where it came from (its album made again if it's gone; a new name if one's taken its place); its new name in name_out

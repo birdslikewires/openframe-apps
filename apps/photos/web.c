@@ -384,11 +384,15 @@ static int photos_in(int dir, struct entry **out) {
 
 static int cmp_str(const void *a, const void *b) { return strcasecmp(*(char *const *)a, *(char *const *)b); }
 
-// "free" and "total": the owner's folder's quota, as statfs gives it (-1 if it can't)
+// "free" and "total": the owner's folder's quota, as statfs gives it (-1 if it can't), what's been deleted counting as free (it's removed to make room for new photos)
 static void room_json(struct sb *b) {
 	struct statvfs v;
 	long long avail = -1, total = -1;
-	if (statvfs(lib.root, &v) == 0 && v.f_blocks) { avail = (long long)v.f_bavail * v.f_frsize; total = (long long)v.f_blocks * v.f_frsize; }
+	if (statvfs(lib.root, &v) == 0 && v.f_blocks) {
+		total = (long long)v.f_blocks * v.f_frsize;
+		avail = (long long)v.f_bavail * v.f_frsize + trash_bytes();
+		if (avail > total) avail = total;
+	}
 	sb_add(b, "\"free\":%lld,\"total\":%lld", avail, total);
 }
 
@@ -629,6 +633,7 @@ static void api_upload(struct conn *c, struct req *r) {
 	bool keep = dot && dot != base && (png ? !strcasecmp(dot, ".png") : !strcasecmp(dot, ".jpg") || !strcasecmp(dot, ".jpeg"));
 	snprintf(stem, sizeof stem, "%.*s", dot && dot != base ? (int)(dot - base) : 180, base);
 	snprintf(name, sizeof name, "%s%s", stem, keep ? dot : png ? ".png" : ".jpg");
+	trash_room_for(r->length + 320 * 1024); // (the photo as sent, then as it's kept, before the first goes, and its album)
 	int root = root_open();
 	if (root < 0) { r->close = true; json(c, 500, "{}"); return; }
 	if (album[0]) mkdirat(root, album, 0775);

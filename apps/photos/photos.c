@@ -676,28 +676,21 @@ static void draw_header_title(uint32_t *fb, const char *title, int x, int maxw) 
 	text(fb, F28, title, x, HEAD_Y + BTN_H / 2, C_TEXT, maxw, 0, H);
 }
 
-// How much of the owner's folder's quota is used (statfs gives its limit as the folder's size): checked now and then, and shown in the albums screen's corner as "178 of 256 MB used" over a bar, the part used in blue (amber once there's no room for another photo)
-#define PHOTO_KB 160 // about what a photo kept at the screen's size takes (800 by 480, at quality 90)
+// How much room the owner's folder has for photos (statfs gives its quota's limit as the folder's size, and what's been deleted counts as room, as it's removed to make some): checked now and then, and shown in the albums screen's corner as "Room for 640 more" (photos) over a bar, the part used in blue (amber, and "No more room", once there's no room for another)
 static struct { bool known, full; int used; char line[64]; } room; // (used: of 1000)
 static uint64_t room_at;
-static void size_text(long long b, char *o, size_t n) {
-	if (b >= 1000000000LL) snprintf(o, n, "%.1f GB", b / 1e9);
-	else snprintf(o, n, "%lld MB", b / 1000000);
-}
 // The room, again: true if what's shown of it has changed
 static bool room_check(void) {
 	struct statvfs v;
 	typeof(room) r = { 0 };
 	if (statvfs(lib.root, &v) == 0 && v.f_blocks) {
-		long long avail = (long long)v.f_bavail * v.f_frsize, total = (long long)v.f_blocks * v.f_frsize;
-		char a[24], t[24];
-		size_text(total - avail, a, sizeof a);
-		size_text(total, t, sizeof t);
-		const char *au = strchr(a, ' '), *tu = strchr(t, ' ');
-		if (!strcmp(au, tu)) snprintf(r.line, sizeof r.line, "%.*s of %s used", (int)(au - a), a, t);
-		else snprintf(r.line, sizeof r.line, "%s of %s used", a, t);
+		long long total = (long long)v.f_blocks * v.f_frsize, avail = (long long)v.f_bavail * v.f_frsize + trash_bytes();
+		if (avail > total) avail = total;
+		long long n = avail / PHOTO_BYTES;
+		if (n < 1) snprintf(r.line, sizeof r.line, "No more room");
+		else snprintf(r.line, sizeof r.line, "Room for %lld more", n < 20 ? n : n < 100 ? n / 5 * 5 : n < 1000 ? n / 10 * 10 : n / 50 * 50); // (photos, rounded: an estimate, not falsely exact)
 		r.known = true;
-		r.full = avail < PHOTO_KB * 1000;
+		r.full = n < 1;
 		r.used = (int)(1000 - avail * 1000 / total);
 	}
 	bool changed = memcmp(&r, &room, sizeof r) != 0;
@@ -840,7 +833,7 @@ static void draw_pick(uint32_t *fb) {
 
 static const char *job_error_text(int e, bool exporting) {
 	switch (e) {
-	case ERR_FULL: return "The OpenFrame is full. We stopped before it ran out of room.";
+	case ERR_FULL: return "No more room for photos.";
 	case ERR_STICKFULL: return "The USB stick is full. We stopped before it ran out of room.";
 	case ERR_GONE: return exporting ? "The USB stick was taken out before we'd finished. Some photos may not have been copied." : "The USB stick was taken out before we'd finished.";
 	case ERR_BUSY: return "Another app is using the USB stick. Please try again in a moment.";

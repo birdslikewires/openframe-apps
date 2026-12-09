@@ -159,6 +159,9 @@ bool free_name_in(int dir, const char *want, char *out, size_t n);
 bool trash_photo(const char *album, const char *name);
 int trash_list(struct trashed **out);
 void trash_purge(void);
+bool trash_room_for(long long bytes); // room for that many bytes more, removing what's been deleted (oldest first) if need be
+long long trash_bytes(void);          // what's been deleted takes: room for new photos too
+#define PHOTO_BYTES 80000 // about what a photo kept at the screen's size takes (800 by 480 at quality 90: camera photos came to 60 KB at 640 by 480), to count the room in photos
 bool trash_restore(const char *id, char *name_out, size_t n);
 void trash_forget(const char *id);
 int trash_album(const char *album, int *n);
