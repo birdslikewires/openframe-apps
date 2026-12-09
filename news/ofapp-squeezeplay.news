@@ -1,3 +1,4 @@
+26.12.7	A name given to the SqueezePlay player in Lyrion Music Server now stays, rather than going back to openframe when SqueezePlay starts again.
 26.12.6	SqueezePlay no longer flashes "Jive Lite" as it opens, and its menu comes up about 2 seconds sooner.
 26.12.5	SqueezePlay's home menu no longer has Quit, which only started it again. To close it, touch and hold its tile and choose Close.
 26.12.4	In SqueezePlay, a touch on the screensaver while the player's off now shows the power button, to turn it on again.
