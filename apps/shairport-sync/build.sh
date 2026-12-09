@@ -1,5 +1,5 @@
 # Shairport Sync for the OpenFrame, built with AirPlay 2, from Mike Brady's release, checked against its SHA-256 (update.sh finds the newest, and ci/upstream.sh changes the version and this together). nqptp, AirPlay 2's clock, from its release, pinned too. All three sources go with the package ($SOURCES), FFmpeg's as its LGPL asks, being built in.
-SHA256=670f9cefdb9c2d70f7df71890e63ab0a31d08a815dd0734245d935bfd01e766e
+SHA256=244190db9b458e019da1f2211c9cfd073ce1507b628d71207f6619915faed6ac
 NQPTP=1.2.9 NQPTP_SHA256=6aa1d73b8ee760bf19378c319db0d0537a867ff961764b150e19f87d96a02210
 FFMPEG=7.1.5 FFMPEG_SHA256=de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f
 fetch() { # url file sha256
