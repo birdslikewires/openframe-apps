@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="sprite_pill_v1">
+  <copyright>
+    SPDX-License-Identifier: GPL-3.0-or-later
+    Part of Sprite, the OpenFrame's interface. Apps that use it keep a copy beside their own code.
+  </copyright>
+
+  <interface name="sprite_pill_v1" version="1">
+    <description summary="the home pill over an app's window">
+      The home pill is the bar at the bottom of the screen that takes the owner home. An app
+      showing something full screen (a photo, say) can take it away while nothing of its own is
+      drawn over what it shows, and bring it back with its own controls (when a tap brings them
+      back, say). While it's away, touches where it was go to the app. It's back by itself when
+      the window goes.
+    </description>
+
+    <request name="destroy" type="destructor"/>
+
+    <request name="set_shown">
+      <description summary="whether the pill shows over this window">
+        1 (as at first): the pill shows, and a touch on it goes home. 0: it doesn't.
+      </description>
+      <arg name="surface" type="object" interface="wl_surface" summary="the window's (an xdg_toplevel's) surface"/>
+      <arg name="shown" type="uint"/>
+    </request>
+  </interface>
+</protocol>

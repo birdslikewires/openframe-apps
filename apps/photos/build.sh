@@ -29,8 +29,11 @@ print("};")
 PY
 wayland-scanner client-header /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml xdg-shell-client-protocol.h
 wayland-scanner private-code /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml xdg-shell-protocol.c
+# the interface's own, for taking its home pill away over a photo (a copy of Sprite's protocol/sprite-pill-v1.xml)
+wayland-scanner client-header "$RECIPE"/sprite-pill-v1.xml sprite-pill-v1-client-protocol.h
+wayland-scanner private-code "$RECIPE"/sprite-pill-v1.xml sprite-pill-v1-protocol.c
 gcc -O2 -march=atom -Wall -Wextra -Werror -Wno-unused-parameter -std=gnu11 -D_FILE_OFFSET_BITS=64 -D_TIME_BITS=64 -I. -I"$RECIPE" -DSHAREDIR="\"$SHAREDIR\"" \
-	"$RECIPE"/photos.c "$RECIPE"/wl.c "$RECIPE"/draw.c "$RECIPE"/image.c "$RECIPE"/library.c "$RECIPE"/usb.c "$RECIPE"/trash.c "$RECIPE"/web.c qrcodegen.c xdg-shell-protocol.c \
+	"$RECIPE"/photos.c "$RECIPE"/wl.c "$RECIPE"/draw.c "$RECIPE"/image.c "$RECIPE"/library.c "$RECIPE"/usb.c "$RECIPE"/trash.c "$RECIPE"/web.c qrcodegen.c xdg-shell-protocol.c sprite-pill-v1-protocol.c \
 	-o photos $(pkg-config --cflags --libs wayland-client libjpeg libpng freetype2) -lpthread -lm
 install -D -m 755 photos "$DESTDIR$APPDIR/photos"
 install -D -m 644 /usr/share/fonts/truetype/montserrat/Montserrat-Medium.ttf "$DESTDIR$SHAREDIR/Montserrat-Medium.ttf"

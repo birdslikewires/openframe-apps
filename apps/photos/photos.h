@@ -39,6 +39,7 @@ int wl_start(bool full);                 // connects, maps the window (full: the
 void wl_want_full(bool full);            // the whole screen, or back under the status bar: win_h changes once the interface says so
 bool wl_settled(void);                   // what was last asked for (wl_want_full) has been answered: time to draw
 bool wl_resized(void);                   // win_h has changed since this was last asked
+void wl_pill(bool shown);                // the interface's home pill over the window, or away (with nothing of ours over a photo)
 int wl_fd(void);                         // the display's, to poll
 void wl_before_poll(void);               // then poll wl_fd() with the rest
 bool wl_after_poll(short revents);       // false when the window's closed or the display's gone

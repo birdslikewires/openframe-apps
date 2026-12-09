@@ -1718,6 +1718,8 @@ int main(int argc, char **argv) {
 	for (;;) {
 		// the whole screen for a photo and the slideshow, else under the status bar: drawn at the size the interface gives
 		wl_want_full(saver || screen == S_VIEW);
+		// the home pill comes and goes with the back button over a photo: away while it's only the photo
+		wl_pill(!(screen == S_VIEW && !overlay && !ask.kind));
 		if (wl_resized()) need_frame = true;
 		// draw, if something's changed and the last frame's been shown (and at the size asked for)
 		if (need_frame && wl_frame_due() && wl_settled()) {

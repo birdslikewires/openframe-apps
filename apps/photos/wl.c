@@ -16,6 +16,7 @@
 
 #include "photos.h"
 #include "xdg-shell-client-protocol.h"
+#include "sprite-pill-v1-client-protocol.h"
 
 static struct wl_display *dpy;
 static struct wl_compositor *comp;
@@ -26,6 +27,8 @@ static struct xdg_wm_base *wm;
 static struct wl_surface *surf;
 static struct xdg_surface *xsurf;
 static struct xdg_toplevel *top;
+static struct sprite_pill_v1 *pill; // (an interface without it: the pill just stays)
+static bool pill_shown = true;
 static bool configured, closed, frame_pending;
 
 int win_h = FULL_H;
@@ -94,6 +97,8 @@ static void reg_global(void *d, struct wl_registry *r, uint32_t name, const char
 	else if (!strcmp(iface, wl_seat_interface.name)) {
 		seat = wl_registry_bind(r, name, &wl_seat_interface, ver < 5 ? ver : 5);
 		wl_seat_add_listener(seat, &seat_lis, NULL);
+	} else if (!strcmp(iface, sprite_pill_v1_interface.name)) {
+		pill = wl_registry_bind(r, name, &sprite_pill_v1_interface, 1);
 	} else if (!strcmp(iface, xdg_wm_base_interface.name)) {
 		wm = wl_registry_bind(r, name, &xdg_wm_base_interface, 1);
 		xdg_wm_base_add_listener(wm, &wm_lis, NULL);
@@ -175,6 +180,13 @@ void wl_want_full(bool full) {
 	wl_display_flush(dpy);
 }
 bool wl_settled(void) { return !waiting; }
+
+void wl_pill(bool shown) {
+	if (shown == pill_shown || !pill) return;
+	pill_shown = shown;
+	sprite_pill_v1_set_shown(pill, surf, shown);
+	wl_display_flush(dpy);
+}
 bool wl_resized(void) { bool r = resized; resized = false; return r; }
 
 // Around the main loop's poll: events already read are handled first, then the display's read once it has more
