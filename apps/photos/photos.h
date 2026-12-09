@@ -11,7 +11,9 @@
 #include <time.h>
 
 #define W 800
-#define H 480
+#define FULL_H 480 // the whole screen: a photo, the slideshow
+extern int win_h;  // the window's height (wl.c): under the status bar, or the whole screen while a photo or the slideshow shows
+#define H win_h
 #define THUMB 136 // a thumbnail's side, as the grids show it
 
 // Sprite's colours (its docs/design.md)
@@ -33,7 +35,10 @@ void img_free(struct img *i);
 
 /* ---- wl.c: the window ---- */
 struct pointer_ev { int kind; double x, y; uint32_t ms; }; // kind: 0 motion, 1 press, 2 release
-int wl_start(void);                      // connects, maps the window; -1 if it can't
+int wl_start(bool full);                 // connects, maps the window (full: the whole screen from the start); -1 if it can't
+void wl_want_full(bool full);            // the whole screen, or back under the status bar: win_h changes once the interface says so
+bool wl_settled(void);                   // what was last asked for (wl_want_full) has been answered: time to draw
+bool wl_resized(void);                   // win_h has changed since this was last asked
 int wl_fd(void);                         // the display's, to poll
 void wl_before_poll(void);               // then poll wl_fd() with the rest
 bool wl_after_poll(short revents);       // false when the window's closed or the display's gone

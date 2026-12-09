@@ -348,7 +348,7 @@ static void *worker(void *arg) {
 			r->key = j->key;
 			switch (j->kind) {
 			case J_FULL:
-				r->ok = img_load_fit(j->path, W, H, &r->img);
+				r->ok = img_load_fit(j->path, W, FULL_H, &r->img);
 				if (debug) fprintf(stderr, "photos: full screen decoded in %llu ms\n", (unsigned long long)(now_ms() - t0));
 				break;
 			case J_THUMB:

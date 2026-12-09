@@ -57,19 +57,20 @@ static double ease_io(double t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * 
 /* ---- layout (Sprite's: content from 36 px in, a back button 176 x 48 at 16, 16; buttons 48 tall) ---- */
 
 #define MARGIN 36
-#define HEAD_Y 16
+#define HEAD_Y 12   // under the status bar, as far below it as the header's buttons are in from the sides (BACK_X)
 #define HEAD_H 48
-#define TOP 84      // content starts here, 20 below the header
-#define CLIP_TOP 72 // scrolled content shows below this
+#define TOP 76      // content starts here, 16 below the header
+#define CLIP_TOP 66 // scrolled content shows below this
 #define GAP 12      // between thumbnails: 5 of 136 across 728
 #define COLS 5
 #define ALBUM_ROW 196 // an album: its cover, name and count, and room below
 #define PHOTO_ROW (THUMB + GAP)
-#define BACK_X 16
+#define BACK_X 12
 #define BACK_W 176
 #define HEAD_R (W - BACK_X) // the header's right edge: as far in as it is down
 #define TITLE_X (BACK_X + 6) // the albums screen's title: a little further in, as bare text looks further out than a button's edge
 #define BTN_H 48
+#define FOOT 35 // the strip at the bottom that's the home pill's (its touch begins 445 down): lists scroll their last row clear of it
 #define BTN_PAD 24
 #define BTN_MIN 160
 #define ROW_H 48
@@ -327,11 +328,11 @@ static uint64_t ss_t0;           // the phase's start
 static int ss_phase;             // 0 black, 1 fading in, 2 holding, 3 crossfading
 
 static void canvas_from(struct img *c, struct img *pic) { // pic centred on black, full screen
-	if (!c->px) { c->px = malloc((size_t)W * H * 4); c->w = W; c->h = H; }
+	if (!c->px) { c->px = malloc((size_t)W * FULL_H * 4); c->w = W; c->h = FULL_H; }
 	if (!c->px) return;
-	memset(c->px, 0, (size_t)W * H * 4);
+	memset(c->px, 0, (size_t)W * FULL_H * 4);
 	if (pic && pic->px) {
-		int x = (W - pic->w) / 2, y = (H - pic->h) / 2;
+		int x = (W - pic->w) / 2, y = (FULL_H - pic->h) / 2;
 		for (int r = 0; r < pic->h; r++) memcpy(c->px + (size_t)(y + r) * W + x, pic->px + (size_t)r * pic->w, (size_t)pic->w * 4);
 	}
 }
@@ -761,12 +762,12 @@ static void draw_albums(uint32_t *fb) {
 		text_right(fb, F14, "Plug in a USB stick to import or export photos.", right, HEAD_Y + BTN_H / 2, C_DIM);
 	}
 	if (!lib.n) { // nothing yet
-		icon(fb, ICON40, "images", W / 2 - 20, 190, C_DIM);
+		icon(fb, ICON40, "images", W / 2 - 20, H / 2 - 50, C_DIM);
 		const char *t = "No photos yet";
-		text(fb, F28, t, (W - text_width(F28, t)) / 2, 250, C_TEXT, 0, 0, H);
+		text(fb, F28, t, (W - text_width(F28, t)) / 2, H / 2 + 10, C_TEXT, 0, 0, H);
 		const char *h = n_sticks ? "Tap Import to bring in the photos on the USB stick. Each folder on it becomes an album."
 		                         : "Plug in a USB stick with photos on it, and we'll bring them in. Or send them from a phone or computer, with the button at the top right.";
-		text_wrap_centred(fb, F20, h, (W - 560) / 2, 300, 560, 28, C_DIM);
+		text_wrap_centred(fb, F20, h, (W - 560) / 2, H / 2 + 60, 560, 28, C_DIM);
 	}
 }
 
@@ -929,7 +930,7 @@ static void draw_import(uint32_t *fb) {
 		cy += 14 + ROW_GAP;
 		for (int k = 0; k < n_sources; k++, cy += ROW_H + ROW_GAP)
 			if (cy + ROW_H > CLIP_TOP && cy < H) source_row(fb, cy, sources[k].loose ? "Photos in no album" : sources[k].name, sources[k].count, "Import", k);
-		sc_limit(s, cy + off - TOP + 8, H - TOP);
+		sc_limit(s, cy + off - TOP + FOOT, H - TOP);
 	}
 	stick_header(fb, "Import from", running);
 }
@@ -953,7 +954,7 @@ static void draw_export(uint32_t *fb) {
 		for (int i = 0; i < lib.n; i++) loose += lib.photos[i].album < 0;
 		for (int k = loose ? -1 : 0; k < lib.n_albums; k++, cy += ROW_H + ROW_GAP)
 			if (cy + ROW_H > CLIP_TOP && cy < H) source_row(fb, cy, k < 0 ? "Photos in no album" : lib.albums[k].name, k < 0 ? loose : lib.albums[k].count, "Export", k);
-		sc_limit(s, cy + off - TOP + 8, H - TOP);
+		sc_limit(s, cy + off - TOP + FOOT, H - TOP);
 	}
 	stick_header(fb, "Export to", running);
 }
@@ -990,8 +991,8 @@ static void draw_remote(uint32_t *fb) {
 		return;
 	}
 	if (!remote_net || !qr_ok) {
-		icon(fb, ICON40, "wifi-off", W / 2 - 20, 190, C_DIM);
-		text_wrap_centred(fb, F20, "The OpenFrame isn't on a network. Once it's connected, in Settings under Network, the address to go to shows here.", (W - 560) / 2, 250, 560, 28, C_DIM);
+		icon(fb, ICON40, "wifi-off", W / 2 - 20, H / 2 - 50, C_DIM);
+		text_wrap_centred(fb, F20, "The OpenFrame isn't on a network. Once it's connected, in Settings under Network, the address to go to shows here.", (W - 560) / 2, H / 2 + 10, 560, 28, C_DIM);
 		return;
 	}
 	// the code, black on white, with its quiet border
@@ -1162,10 +1163,10 @@ static void ask_answer(int a) {
 
 /* ---- renaming an album: a field, and a keyboard (the interface's, drawn here) ---- */
 
-#define KB_KEY_H 48
-#define KB_GAP 6
+#define KB_KEY_H 44 // (as Radio's, under the status bar)
+#define KB_GAP 5
 #define KB_H (5 * KB_KEY_H + 6 * KB_GAP)
-#define KB_Y (H - 35 - KB_H) // (above the strip at the bottom, which is the home pill's)
+#define KB_Y (H - FOOT - KB_H)
 #define NAME_MAX_LEN 100
 enum { K_SHIFT = 1, K_BACK, K_LAYER }; // special keys, as their "text"
 struct kkey { const char *s; int u; }; // a key and its width in half keys; s NULL: a gap
@@ -1390,7 +1391,7 @@ static void draw_slides(uint32_t *fb) {
 		int ty = y < CLIP_TOP ? CLIP_TOP : y;
 		target(MARGIN - 12, ty, W - 2 * MARGIN + 24, y + ROW_H - ty, T_SS_PICK, k);
 	}
-	sc_limit(s, y + off - TOP + 8, H - TOP);
+	sc_limit(s, y + off - TOP + FOOT, H - TOP);
 	fill(fb, 0, 0, W, CLIP_TOP, C_BG);
 	back_button(fb, "Photos");
 	draw_header_title(fb, "Slideshow", BACK_X + BACK_W + 20, HEAD_R - (BACK_X + BACK_W + 20));
@@ -1690,7 +1691,7 @@ int main(int argc, char **argv) {
 	int sfd = signalfd(-1, &sigs, SFD_CLOEXEC | SFD_NONBLOCK);
 	wake_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
 	if (draw_init(SHAREDIR) < 0) return 1;
-	if (wl_start() < 0) { fprintf(stderr, "photos: no display\n"); return 1; }
+	if (wl_start(started_as_saver) < 0) { fprintf(stderr, "photos: no display\n"); return 1; }
 	// black at once, as the screensaver (the interface's black over it lifts once it's shown)
 	if (started_as_saver) {
 		uint32_t *fb = wl_frame_begin();
@@ -1715,8 +1716,11 @@ int main(int argc, char **argv) {
 	struct { bool on; int frames; uint64_t t0, slowest; } mo = { 0 }; // (debug: how smoothly something moved)
 	int mfd = sticks_watch_fd();
 	for (;;) {
-		// draw, if something's changed and the last frame's been shown
-		if (need_frame && wl_frame_due()) {
+		// the whole screen for a photo and the slideshow, else under the status bar: drawn at the size the interface gives
+		wl_want_full(saver || screen == S_VIEW);
+		if (wl_resized()) need_frame = true;
+		// draw, if something's changed and the last frame's been shown (and at the size asked for)
+		if (need_frame && wl_frame_due() && wl_settled()) {
 			uint32_t *fb = wl_frame_begin();
 			if (fb) {
 				need_frame = false;

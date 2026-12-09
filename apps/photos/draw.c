@@ -82,7 +82,7 @@ void blit_fade(uint32_t *fb, const struct img *a, const struct img *b, int t) {
 	if (t < 0) t = 0;
 	if (t > 256) t = 256;
 	uint32_t ta = (uint32_t)(256 - t), tb = (uint32_t)t;
-	for (int i = 0; i < W * H; i++) {
+	for (int i = 0; i < W * FULL_H; i++) {
 		uint32_t x = pa ? pa[i] : 0, y = pb ? pb[i] : 0;
 		uint32_t rb = (((x & 0xff00ff) * ta + (y & 0xff00ff) * tb) >> 8) & 0xff00ff;
 		uint32_t g = (((x & 0x00ff00) * ta + (y & 0x00ff00) * tb) >> 8) & 0x00ff00;

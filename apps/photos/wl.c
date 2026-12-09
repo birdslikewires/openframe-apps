@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Photos: its window, a Wayland toplevel the interface shows full screen. Drawn in software
+// Photos: its window, a Wayland toplevel the interface shows under its status bar, or full screen
+// while it asks to be (a photo, the slideshow; wl_want_full). Drawn in software
 // into one of two shared-memory buffers, a frame at a time, in step with the screen (frame
 // callbacks) while something moves, and not at all while nothing does.
 #define _GNU_SOURCE
@@ -27,7 +28,13 @@ static struct xdg_surface *xsurf;
 static struct xdg_toplevel *top;
 static bool configured, closed, frame_pending;
 
-static struct buf { struct wl_buffer *b; uint32_t *px; bool busy; } bufs[2];
+int win_h = FULL_H;
+static int conf_h = FULL_H;    // as the configure under way says
+static bool want_full, waiting, resized;
+
+// Two buffers, each the whole screen's memory, shown as a buffer of the window's height (one made for each height, as it's needed)
+static struct wl_shm_pool *pool;
+static struct buf { uint32_t *px; bool busy; struct wl_buffer *b[2]; int bh[2]; } bufs[2];
 static struct buf *drawing;
 
 #define QN 64
@@ -98,33 +105,44 @@ static const struct wl_registry_listener reg_lis = { .global = reg_global, .glob
 static void xs_configure(void *d, struct xdg_surface *s, uint32_t serial) {
 	xdg_surface_ack_configure(s, serial);
 	configured = true;
+	waiting = false; // (any answer will do: the interface's, whatever it chose)
+	if (win_h != conf_h) { win_h = conf_h; resized = true; }
 }
 static const struct xdg_surface_listener xs_lis = { .configure = xs_configure };
-static void top_configure(void *d, struct xdg_toplevel *t, int32_t w, int32_t h, struct wl_array *states) {}
+static void top_configure(void *d, struct xdg_toplevel *t, int32_t w, int32_t h, struct wl_array *states) {
+	conf_h = h > 0 && h <= FULL_H ? h : FULL_H; // (0: ours to choose)
+}
 static void top_close(void *d, struct xdg_toplevel *t) { closed = true; }
 static const struct xdg_toplevel_listener top_lis = { .configure = top_configure, .close = top_close };
 
 static void buf_release(void *d, struct wl_buffer *b) { ((struct buf *)d)->busy = false; }
+static const struct wl_buffer_listener buf_lis;
+
+// The buffer to show k's memory as at height h: made the first time (the window's two heights each have one)
+static struct wl_buffer *buf_at(struct buf *k, int h) {
+	for (int i = 0; i < 2; i++) if (k->b[i] && k->bh[i] == h) return k->b[i];
+	int i = !k->b[0] ? 0 : !k->b[1] ? 1 : k->bh[0] == FULL_H ? 1 : 0; // (a third height: the other than the whole screen's goes)
+	if (k->b[i]) wl_buffer_destroy(k->b[i]);
+	k->b[i] = wl_shm_pool_create_buffer(pool, (int)((uint8_t *)k->px - (uint8_t *)bufs[0].px), W, h, W * 4, WL_SHM_FORMAT_XRGB8888);
+	k->bh[i] = h;
+	wl_buffer_add_listener(k->b[i], &buf_lis, k);
+	return k->b[i];
+}
 static const struct wl_buffer_listener buf_lis = { .release = buf_release };
 
 static int make_buffers(void) {
-	size_t one = (size_t)W * H * 4;
+	size_t one = (size_t)W * FULL_H * 4;
 	int fd = memfd_create("photos", MFD_CLOEXEC);
 	if (fd < 0 || ftruncate(fd, one * 2) < 0) return -1;
 	uint8_t *m = mmap(NULL, one * 2, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 	if (m == MAP_FAILED) return -1;
-	struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, (int)(one * 2));
-	for (int i = 0; i < 2; i++) {
-		bufs[i].px = (uint32_t *)(m + one * i);
-		bufs[i].b = wl_shm_pool_create_buffer(pool, (int)(one * i), W, H, W * 4, WL_SHM_FORMAT_XRGB8888);
-		wl_buffer_add_listener(bufs[i].b, &buf_lis, &bufs[i]);
-	}
-	wl_shm_pool_destroy(pool);
+	pool = wl_shm_create_pool(shm, fd, (int)(one * 2)); // (kept, for the buffers of the other height)
+	for (int i = 0; i < 2; i++) bufs[i].px = (uint32_t *)(m + one * i);
 	close(fd);
 	return 0;
 }
 
-int wl_start(void) {
+int wl_start(bool full) {
 	dpy = wl_display_connect(NULL);
 	if (!dpy) return -1;
 	struct wl_registry *r = wl_display_get_registry(dpy);
@@ -138,6 +156,8 @@ int wl_start(void) {
 	xdg_toplevel_add_listener(top, &top_lis, NULL);
 	xdg_toplevel_set_title(top, "Photos");
 	xdg_toplevel_set_app_id(top, "photos");
+	if (full) xdg_toplevel_set_fullscreen(top, NULL); // (the screensaver: so from its first frame)
+	want_full = full;
 	wl_surface_commit(surf);
 	while (!configured && wl_display_dispatch(dpy) >= 0) {}
 	if (!configured || make_buffers() < 0) return -1;
@@ -145,6 +165,17 @@ int wl_start(void) {
 }
 
 int wl_fd(void) { return wl_display_get_fd(dpy); }
+
+void wl_want_full(bool full) {
+	if (full == want_full) return;
+	want_full = full;
+	if (full) xdg_toplevel_set_fullscreen(top, NULL);
+	else xdg_toplevel_unset_fullscreen(top);
+	waiting = true;
+	wl_display_flush(dpy);
+}
+bool wl_settled(void) { return !waiting; }
+bool wl_resized(void) { bool r = resized; resized = false; return r; }
 
 // Around the main loop's poll: events already read are handled first, then the display's read once it has more
 void wl_before_poll(void) {
@@ -172,8 +203,8 @@ static const struct wl_callback_listener frame_lis = { .done = frame_done };
 
 void wl_frame_end(bool want_next) {
 	if (!drawing) return;
-	wl_surface_attach(surf, drawing->b, 0, 0);
-	wl_surface_damage_buffer(surf, 0, 0, W, H);
+	wl_surface_attach(surf, buf_at(drawing, win_h), 0, 0);
+	wl_surface_damage_buffer(surf, 0, 0, W, win_h);
 	struct wl_callback *cb = wl_surface_frame(surf);
 	wl_callback_add_listener(cb, &frame_lis, NULL);
 	frame_pending = true;

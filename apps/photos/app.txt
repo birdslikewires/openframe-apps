@@ -4,5 +4,6 @@ exec=/usr/lib/ofapp-photos/photos
 icon=images
 color=e0559a
 allow=media network
+bar=yes
 screensaver=yes
 screensaver.args=--screensaver
