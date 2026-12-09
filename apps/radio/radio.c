@@ -62,6 +62,7 @@ static void poke(void) {
 #define BACK_X 12
 #define BACK_W 176
 #define HEAD_R (W - BACK_X)
+#define TITLE_X (BACK_X + 6)
 #define BTN_H 48
 #define BTN_PAD 24
 #define BTN_MIN 160
@@ -719,8 +720,9 @@ static void draw_home(uint32_t *fb) {
 		int y0 = y < CLIP_TOP ? CLIP_TOP : y; // (cut at the header, which is drawn over it anyway)
 		if (lift.i < 0) target(x, y0, CARD_W3, y + CARD_H - y0, T_STATION, i);
 	}
-	// the header, over what's scrolled under it: no title, as the status bar above names Radio
+	// the header, over what's scrolled under it (its title as each screen has its own, though the status bar names Radio too)
 	fill(fb, 0, 0, W, CLIP_TOP, C_BG);
+	header_title(fb, "Radio", TITLE_X, 300);
 	int right = HEAD_R;
 	right -= button(fb, right - button_w("Add"), HEAD_Y, "Add", playing >= 0 ? 1 : 0, T_ADD, 0) + 20;
 	if (playing >= 0 && !held) button(fb, right - button_w("Stop"), HEAD_Y, "Stop", 0, T_STOP, 0);
