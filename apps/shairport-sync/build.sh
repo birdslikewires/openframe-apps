@@ -26,9 +26,6 @@ tar -xzf "nqptp-$NQPTP.tar.gz"
 
 # shairport-sync: ALSA out, announced through avahi, AirPlay 2, and its metadata (what's playing, and its artwork) for the OpenFrame's interface, over UDP (metadata-multicast, which sends to any address, 127.0.0.1 here)
 tar -xzf "shairport-sync-$UPSTREAM.tar.gz"
-# avahi-rename.patch: a second receiver with the same name (two OpenFrames, both called OpenFrame) renamed only its AirPlay 1 service on the collision, not its AirPlay 2 one, which collided again every second for ever and was never announced, so it couldn't be found. Both are renamed now (OpenFrame #2). Shairport Sync's development branch has its own fix, with each service renamed by itself, for its next release.
-patch -d "shairport-sync-$UPSTREAM" -p1 < "$RECIPE/avahi-rename.patch"
-cp "$RECIPE/avahi-rename.patch" "$SOURCES/"
 # shairport-sync stops if nqptp's shared memory isn't the version it was built for: a newer Shairport Sync (update.sh brings them) may need a newer nqptp, pinned here
 shm() { sed -n 's/^#define NQPTP_SHM_STRUCTURES_VERSION \([0-9]*\).*/\1/p' "$1/nqptp-shm-structures.h"; }
 [ -n "$(shm "nqptp-$NQPTP")" ] && [ "$(shm "nqptp-$NQPTP")" = "$(shm "shairport-sync-$UPSTREAM")" ] ||
@@ -36,7 +33,9 @@ shm() { sed -n 's/^#define NQPTP_SHM_STRUCTURES_VERSION \([0-9]*\).*/\1/p' "$1/n
 ( cd "shairport-sync-$UPSTREAM" && export PKG_CONFIG_PATH="$FF/lib/pkgconfig" && log autoreconf -fi &&
 	log ./configure --sysconfdir=/etc --with-pkg-config --with-alsa --with-avahi --with-ssl=openssl --with-soxr --with-metadata --with-metadata-multicast --with-airplay-2 --with-ffmpeg &&
 	log umake -j"$(nproc)" )
-"shairport-sync-$UPSTREAM/shairport-sync" -V | grep -q "^$UPSTREAM-AirPlay2-" || { echo "shairport-sync isn't $UPSTREAM with AirPlay 2: $("shairport-sync-$UPSTREAM/shairport-sync" -V)"; exit 1; }
+# checked against the version its own source gives, as a tag doesn't always carry it (5.8.1 still calls itself 5.8)
+SPSV=$(sed -n 's/^AC_INIT(\[shairport-sync\], \[\([^]]*\)\].*/\1/p' "shairport-sync-$UPSTREAM/configure.ac")
+[ -n "$SPSV" ] && "shairport-sync-$UPSTREAM/shairport-sync" -V | grep -q "^$SPSV-AirPlay2-" || { echo "shairport-sync isn't ${SPSV:-$UPSTREAM} with AirPlay 2: $("shairport-sync-$UPSTREAM/shairport-sync" -V)"; exit 1; }
 
 install -s -m 755 "shairport-sync-$UPSTREAM/shairport-sync" "nqptp-$NQPTP/nqptp" "$DESTDIR$APPDIR/"
 install -m 755 "$RECIPE/shairport-sync-service" "$DESTDIR$APPDIR/"

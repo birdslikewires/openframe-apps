@@ -3,7 +3,10 @@ export HOME=$(mktemp -d)
 P=/usr/lib/ofapp-shairport-sync
 # ... built with metadata over UDP (metadata-multicast), which the interface's Now Playing reads: without it, metadata= is quietly ignored
 grep -qa 'Could not malloc metadata multicast socket buffer' "$P/shairport-sync" || { echo "shairport-sync was built without metadata over UDP (--with-metadata-multicast)"; exit 1; }
-"$P/shairport-sync" -V | grep -q "^${VERSION%%-*}-AirPlay2-" || { echo "shairport-sync isn't ${VERSION%%-*} with AirPlay 2: $("$P/shairport-sync" -V)"; exit 1; }
+# (a release tag doesn't always carry its version into the program: 5.8.1 still calls itself 5.8)
+V=$("$P/shairport-sync" -V)
+case "$V" in *-AirPlay2-*) ;; *) echo "shairport-sync isn't built with AirPlay 2: $V"; exit 1 ;; esac
+case "${VERSION%%-*}" in "${V%%-AirPlay2-*}"|"${V%%-AirPlay2-*}".*) ;; *) echo "shairport-sync isn't ${VERSION%%-*}: $V"; exit 1 ;; esac
 # (as openframe-scripts' name-settings writes it: in double quotes, with \, ", $ and ` escaped)
 printf '%s\n' 'PRETTY_HOSTNAME="Andy\"s \\ \${den} %h Kitchen"' > "$HOME/machine-info"
 OF_MACHINE_INFO="$HOME/machine-info" "$P/shairport-sync-service" --config
