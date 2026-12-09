@@ -29,3 +29,32 @@ X-Sprite-Kind: app
 X-Sprite-Licence: GPL-3.0-or-later
 X-Sprite-Name: Photos
 
+Package: ofapp-radio
+Version: 26.12.14
+Architecture: i386
+Maintainer: OpenFrame Project <noreply@openbeak.net>
+Installed-Size: 4660
+Depends: libasound2t64 (>= 1.0.16), libc6 (>= 2.38), libfreetype6 (>= 2.2.1), libgnutls30t64 (>= 3.8.1), libwayland-client0 (>= 1.20.0), zlib1g (>= 1:1.2.0.2)
+Filename: pool/trixie-testing/ofapp-radio_26.12.14_i386.deb
+Size: 1655896
+MD5sum: d9e1fd18ba4471180517b244f7a945cc
+SHA1: 9e36a1de51ecaa9efb105176e9e640d270314255
+SHA256: bf1f33ec7591fcecbbc75d9d9ad402f1416848be7048d378c65d6a4f27093a3b
+Section: misc
+Priority: optional
+Homepage: https://github.com/birdslikewires/openframe-apps/tree/main/apps/radio
+Description: Radio from a tuner on your network and from the internet, without the clutter.
+ Radio keeps one list of the stations you choose, and plays each with a tap. Go back to the home screen and the music carries on. Now Playing shows the station with its logo, when we can find one, and what's playing, if the station sends it. Tap Stop at the top of Radio to stop.
+ .
+ Tap Add to choose stations. If you have an HDHomeRun tuner on your network, the OpenFrame finds it by itself and lists its radio stations, so you can listen to Freeview radio straight from the tuner. Search finds stations from around the world in Radio Browser's free directory, and By address takes a stream's web address. Touch and hold a station to move it, rename it or remove it, or to have it play as soon as Radio opens. With Radio set to open at startup as well, the OpenFrame starts up playing it.
+ .
+ When something plays to the OpenFrame through AirPlay, the radio stops for it, and carries on once AirPlay has finished. A station from the tuner uses it only while it plays.
+X-Sprite-Allow: network sound
+X-Sprite-Author: Andrew Davison
+X-Sprite-Color: c0392b
+X-Sprite-Community: https://github.com/birdslikewires/openframe-apps/issues
+X-Sprite-Icon: boom-box
+X-Sprite-Kind: app
+X-Sprite-Licence: GPL-3.0-or-later
+X-Sprite-Name: Radio
+
