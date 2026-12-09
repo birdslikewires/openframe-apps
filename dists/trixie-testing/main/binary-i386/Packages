@@ -1,23 +1,23 @@
 Package: ofapp-photos
-Version: 26.12.21
+Version: 26.12.24
 Architecture: i386
 Maintainer: OpenFrame Project <noreply@openbeak.net>
-Installed-Size: 1490
+Installed-Size: 1495
 Depends: libc6 (>= 2.38), libfreetype6 (>= 2.2.1), libjpeg62-turbo (>= 1.3.1), libpng16-16t64 (>= 1.6.46), libwayland-client0 (>= 1.20.0)
-Filename: pool/trixie-testing/ofapp-photos_26.12.21_i386.deb
-Size: 539368
-MD5sum: f13cac6fb49767f0274cbd7124fbb369
-SHA1: 298aa4c7cf2062527eb4eb86869a5b6b24aa1d95
-SHA256: ff1c1bd8732e008a54b69b14330ad14efccf71d7efca0a10f66bf5aac9a75e6f
+Filename: pool/trixie-testing/ofapp-photos_26.12.24_i386.deb
+Size: 539960
+MD5sum: 86e75dfc55a1f322e6843310266a235f
+SHA1: 956b73d80011d90fd865cda2ea0411c9d892d123
+SHA256: 0c6dac419a7df23cd1e1ba97ac57bf11d441df782908e815004092d5c605fd96
 Section: misc
 Priority: optional
 Homepage: https://github.com/birdslikewires/openframe-apps/tree/main/apps/photos
 Description: Your photos, by album, and a slideshow screensaver.
  Photos shows the pictures kept on your OpenFrame, each folder of them an album, with every photo in All photos too. Tap one to see it full screen, and swipe to the next. Touch and hold an album to rename or delete it. Photos from the OpenFrame's old OpenPeak software are there already. Your photos are kept in a folder called photos in the OpenFrame's storage.
  .
- To bring photos in, plug in a USB stick and tap Import. Each folder on the stick becomes an album, and photos already on the OpenFrame are left out, so importing again only adds what's new. Export copies your albums back onto a stick, in a folder called OpenFrame Photos. JPEG and PNG pictures are shown. Photos you add are kept at the size of the OpenFrame's screen, so they take up much less room. The bar in the corner of your albums shows how much room is used.
+ To bring photos in, plug in a USB stick and tap Import. Each folder on the stick becomes an album, and photos already on the OpenFrame are left out, so importing again only adds what's new. Export copies your albums back onto a stick, in a folder called OpenFrame Photos. JPEG and PNG pictures are shown. Photos you add are kept at the size of the OpenFrame's screen, so they take up much less room. The bar in the corner of your albums shows how many more photos there's room for.
  .
- You can send photos from a phone or computer too. Tap the button at the top right of Photos, then scan the code with your phone's camera, or go to the address it shows and enter the PIN. From there you can add photos to an album, make albums, and delete photos. Your phone or computer makes each photo smaller before sending it, so it arrives quickly. Photos deleted from the page or on the OpenFrame can be restored for 30 days.
+ You can send photos from a phone or computer too. Tap the button at the top right of Photos, then scan the code with your phone's camera, or go to the address it shows and enter the PIN. From there you can add photos to an album, make albums, and delete photos. Your phone or computer makes each photo smaller before sending it, so it arrives quickly. Photos deleted from the page or on the OpenFrame can be restored for 30 days, unless their room is needed for new photos first.
  .
  Photos can be the screensaver too, chosen in Settings under Display. It fades from what's on the screen to your photos, one crossfading into the next. Tap Slideshow in Photos to choose which albums it shows, in what order, and for how long each.
 X-Sprite-Allow: media network
