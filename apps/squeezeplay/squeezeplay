@@ -26,4 +26,5 @@ mkdir -p "$S"
 	done
 ) &
 trap 'kill $! 2>/dev/null' EXIT
+# To change one of JiveLite's own files (its share/jive/jive/InputToActionMap.lua, say, for a remote control), put a copy in $HOME/.jivelite/userpath with the same path under it (userpath/jive/InputToActionMap.lua). JiveLite looks there first, and updates leave that folder alone. Applets of your own go in userpath/applets. A copy doesn't pick up later changes to the original.
 JIVE_NOCURSOR=1 "$D/bin/jivelite"
