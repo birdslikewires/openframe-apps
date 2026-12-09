@@ -1682,6 +1682,7 @@ int main(int argc, char **argv) {
 	sigemptyset(&sigs);
 	sigaddset(&sigs, SIGUSR1);
 	sigaddset(&sigs, SIGUSR2);
+	sigaddset(&sigs, SIGCONT); // (it still carries on: blocked, it only comes here too)
 	sigaddset(&sigs, SIGTERM);
 	sigaddset(&sigs, SIGINT);
 	sigprocmask(SIG_BLOCK, &sigs, NULL); // (before the threads, which inherit it)
@@ -1795,6 +1796,11 @@ int main(int argc, char **argv) {
 					saver_stop();
 					screen = saver_was;
 					if (screen == S_VIEW) view_fill();
+				} else if (si.ssi_signo == SIGCONT && saver) {
+					// let go on after being held still (Sprite pauses the screensaver while the screen's
+					// off): the picture showing gets its full time again, rather than giving way the
+					// moment the screen lights. A fade that was under way just finishes.
+					if (ss_phase == 2) ss_t0 = now_ms();
 				} else if (si.ssi_signo == SIGTERM || si.ssi_signo == SIGINT) {
 					lib_save_index();
 					return 0;
