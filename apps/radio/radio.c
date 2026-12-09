@@ -56,18 +56,17 @@ static void poke(void) {
 /* ---- layout (Sprite's: content from 36 px in, a back button 176 x 48 at 16, 16; buttons 48 tall) ---- */
 
 #define MARGIN 36
-#define HEAD_Y 16
-#define TOP 84      // content starts here, 20 below the header
-#define CLIP_TOP 72 // scrolled content shows below this
-#define BACK_X 16
+#define HEAD_Y 12   // under the status bar, as far below it as the header's buttons are in from the sides (BACK_X)
+#define TOP 76      // content starts here, 16 below the header (as a field is)
+#define CLIP_TOP 66 // scrolled content shows below this
+#define BACK_X 12
 #define BACK_W 176
 #define HEAD_R (W - BACK_X)
-#define TITLE_X (BACK_X + 6)
 #define BTN_H 48
 #define BTN_PAD 24
 #define BTN_MIN 160
-#define GAP 12
-#define CARD_H 76   // a station on the home screen: three a row, four rows (twelve) before it scrolls
+#define GAP 10
+#define CARD_H 72   // a station on the home screen: three a row, four rows (twelve) before it scrolls
 #define COLS 3
 #define CARD_W3 ((W - 2 * MARGIN - (COLS - 1) * GAP) / COLS)
 #define THUMB 52    // its logo, at its left
@@ -667,10 +666,10 @@ static void draw_card(uint32_t *fb, int i, int x, int y, bool up, bool lit) {
 		if (ly + THUMB / 2 - 12 >= ct) icon(fb, ICON24, s->kind == K_TUNER ? "antenna" : "globe", lx + THUMB / 2 - 12, ly + THUMB / 2, C_DIM);
 	}
 	int tx = lx + THUMB + 12, tw = x + CARD_W3 - 12 - tx;
-	text(fb, F20, s->name, tx, y + 28, C_TEXT, tw, ct, H);
+	text(fb, F20, s->name, tx, y + CARD_H / 2 - 10, C_TEXT, tw, ct, H);
 	uint32_t lc;
 	const char *line = station_line(i, &lc);
-	text(fb, F14, line, tx, y + 53, lc, tw, ct, H);
+	text(fb, F14, line, tx, y + CARD_H / 2 + 15, lc, tw, ct, H);
 }
 
 static void draw_home(uint32_t *fb) {
@@ -720,18 +719,17 @@ static void draw_home(uint32_t *fb) {
 		int y0 = y < CLIP_TOP ? CLIP_TOP : y; // (cut at the header, which is drawn over it anyway)
 		if (lift.i < 0) target(x, y0, CARD_W3, y + CARD_H - y0, T_STATION, i);
 	}
-	// the header, over what's scrolled under it
+	// the header, over what's scrolled under it: no title, as the status bar above names Radio
 	fill(fb, 0, 0, W, CLIP_TOP, C_BG);
-	header_title(fb, "Radio", TITLE_X, 300);
 	int right = HEAD_R;
 	right -= button(fb, right - button_w("Add"), HEAD_Y, "Add", playing >= 0 ? 1 : 0, T_ADD, 0) + 20;
 	if (playing >= 0 && !held) button(fb, right - button_w("Stop"), HEAD_Y, "Stop", 0, T_STOP, 0);
 	if (lift.i >= 0) draw_card(fb, lift.i, (int)lround(lift.fx - lift.gx), (int)lround(lift.fy - lift.gy), true, false); // (over everything, the header too)
 	if (!n_st) {
-		icon(fb, ICON40, "boom-box", W / 2 - 20, 190, C_DIM);
+		icon(fb, ICON40, "boom-box", W / 2 - 20, H / 2 - 50, C_DIM);
 		const char *t = "No stations yet";
-		text(fb, F28, t, (W - text_width(F28, t)) / 2, 250, C_TEXT, 0, 0, H);
-		text_wrap_centred(fb, F20, "Tap Add to choose some, from a tuner on your network or from the internet. Touch and hold a station to move it, rename it or remove it.", (W - 560) / 2, 300, 560, 28, C_DIM);
+		text(fb, F28, t, (W - text_width(F28, t)) / 2, H / 2 + 10, C_TEXT, 0, 0, H);
+		text_wrap_centred(fb, F20, "Tap Add to choose some, from a tuner on your network or from the internet. Touch and hold a station to move it, rename it or remove it.", (W - 560) / 2, H / 2 + 60, 560, 28, C_DIM);
 	}
 }
 
@@ -741,8 +739,8 @@ static void choice_row(uint32_t *fb, int y, const char *ic, const char *title, c
 	bool p = is_pressed(id, 0);
 	fill_round(fb, MARGIN, y, W - 2 * MARGIN, CARD_H, radius(CARD_H), p ? C_PRESSED_CARD : C_CARD, 255);
 	icon(fb, ICON24, ic, MARGIN + 22, y + CARD_H / 2, C_ACCENT);
-	text(fb, F20, title, MARGIN + 66, y + 28, C_TEXT, W - 2 * MARGIN - 110, 0, H);
-	text(fb, F14, sub, MARGIN + 66, y + 53, C_DIM, W - 2 * MARGIN - 110, 0, H);
+	text(fb, F20, title, MARGIN + 66, y + CARD_H / 2 - 10, C_TEXT, W - 2 * MARGIN - 110, 0, H);
+	text(fb, F14, sub, MARGIN + 66, y + CARD_H / 2 + 15, C_DIM, W - 2 * MARGIN - 110, 0, H);
 	icon(fb, ICON24, "chevron-right", W - MARGIN - 40, y + CARD_H / 2, C_DIM);
 	target(MARGIN, y, W - 2 * MARGIN, CARD_H, id, 0);
 }
@@ -801,8 +799,8 @@ static void draw_tuner(uint32_t *fb) {
 
 /* ---- the keyboard (the interface's, drawn here, as Photos draws it), for a search or an address ---- */
 
-#define KB_KEY_H 48
-#define KB_GAP 6
+#define KB_KEY_H 44 // (as the interface's own, near enough: with the status bar, room for the field's line above it)
+#define KB_GAP 5
 #define KB_H (5 * KB_KEY_H + 6 * KB_GAP)
 #define KB_Y (H - FOOT - KB_H)
 enum { K_SHIFT = 1, K_BACK, K_LAYER };

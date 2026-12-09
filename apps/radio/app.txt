@@ -4,3 +4,4 @@ exec=/usr/lib/ofapp-radio/radio
 icon=boom-box
 color=c0392b
 allow=network sound
+bar=yes

@@ -8,7 +8,7 @@
 #include <stdint.h>
 
 #define W 800
-#define H 480
+#define H 440 // the window, under the interface's status bar (bar=yes), which it keeps at the top
 
 // Sprite's colours (its docs/design.md)
 #define C_BG 0x131920
