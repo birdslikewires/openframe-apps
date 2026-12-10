@@ -1,5 +1,5 @@
 summary=Play music from an iPhone, iPad or Mac.
-version=5.8.1
+version=5.8.2
 author=Mike Brady and the Shairport Sync contributors
 licence=MIT, LGPL-2.1+ and GPL-2
 source=https://github.com/mikebrady/shairport-sync
