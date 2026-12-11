@@ -145,7 +145,7 @@ if [ "$manifest" = yes ]; then
 	keys=$(grep -v '^#' <<< "$m" | grep '=' | sed 's/=.*//' | sort -u)
 	for k in $keys; do
 		case "$k" in
-			name|exec|icon|color|display|handle|bar|kind|allow|web|memory|screensaver|screensaver.args|option.*) ;;
+			name|exec|icon|color|display|handle|bar|touch|kind|allow|web|memory|screensaver|screensaver.args|option.*) ;;
 			builtin) bad "manifest: builtin= is the interface's own" ;;
 			*) bad "manifest: $k= isn't something the interface reads" ;;
 		esac
@@ -167,6 +167,7 @@ if [ "$manifest" = yes ]; then
 	v=$(val display); case "$v" in ""|x11|wayland) ;; *) bad "manifest: display=$v (x11 or wayland)" ;; esac
 	v=$(val handle); case "$v" in ""|normal|faint|hidden) ;; *) bad "manifest: handle=$v (normal, faint or hidden)" ;; esac
 	v=$(val bar); case "$v" in ""|yes|no) ;; *) bad "manifest: bar=$v (yes or no)" ;; esac
+	v=$(val touch); case "$v" in ""|yes|no) ;; *) bad "manifest: touch=$v (yes or no)" ;; esac
 	kind=$(val kind); case "$kind" in ""|app|screensaver|service) ;; *) bad "manifest: kind=$kind (app, screensaver or service)" ;; esac
 	[ "${kind:-app}" = "$(dpkg-deb -f "$DEB" X-Sprite-Kind)" ] || bad "X-Sprite-Kind isn't the manifest's kind="
 	# (the Shop lists an app in a category of its own, if it has one: games, for now)

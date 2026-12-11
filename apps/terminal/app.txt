@@ -4,4 +4,6 @@ exec=/usr/lib/ofapp-terminal/terminal
 icon=terminal
 color=2f3b46
 handle=faint
+# a finger scrolls back with a drag, and selects with a touch held first, as foot does with touch (a mouse would only select)
+touch=yes
 allow=network

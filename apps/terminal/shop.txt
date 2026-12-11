@@ -6,6 +6,6 @@ community=https://codeberg.org/dnkl/foot/issues
 
 A full-screen terminal for the OpenFrame, using foot, so a keyboard plugged in makes it a small terminal for reaching your other computers by SSH, or for the command line.
 
-It needs a keyboard, plugged in or on a wireless USB receiver. Choose its layout in Settings, under Display. Scroll back with a finger, and copy and paste with Ctrl+Shift+C and Ctrl+Shift+V.
+It needs a keyboard, plugged in or on a wireless USB receiver. Choose its layout in Settings, under Display. Scroll back with a finger, or with Shift+Page Up. Touch and hold, then drag, to select text, and copy and paste with Ctrl+Shift+C and Ctrl+Shift+V.
 
 The Terminal runs in a space of its own and can't change anything on the OpenFrame. To look after the OpenFrame itself, turn SSH on in Settings and connect from here with ssh of@localhost. SSH keys and known hosts are kept between visits. Type exit to close it.

@@ -47,6 +47,8 @@ case_() {
 }
 
 case_ "a plain app" pass ':'
+case_ "touch" pass 'echo touch=yes >> usr/share/sprite/apps/demo.app'
+case_ "touch, not yes or no" fail 'echo touch=multi >> usr/share/sprite/apps/demo.app'
 case_ "an icon alias" pass 'sed -i s/icon=clock/icon=home/ usr/share/sprite/apps/demo.app'
 case_ "two letters for an icon" pass 'sed -i s/icon=clock/icon=HC/ usr/share/sprite/apps/demo.app'
 case_ "a symlink inside its places" pass 'mkdir -p usr/share/ofapp-demo && ln -s ../../lib/ofapp-demo/run usr/share/ofapp-demo/run'

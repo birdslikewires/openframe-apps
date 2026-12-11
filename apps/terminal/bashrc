@@ -10,7 +10,8 @@ This terminal runs in a space of its own, and can't change anything on the OpenF
   ssh of@localhost       look after this OpenFrame (turn SSH on in Settings first)
   exit                   close the Terminal
 
-Copy and paste with Ctrl+Shift+C and Ctrl+Shift+V, and scroll back with a finger.
+Scroll back with a finger, or Shift+Page Up. Touch and hold, then drag, to select
+text, and copy and paste with Ctrl+Shift+C and Ctrl+Shift+V.
 NOTE
 	touch ~/.hushlogin
 fi
