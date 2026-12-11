@@ -5,6 +5,7 @@
 #   - a control file of plain "Field: value" lines (and a description's indented ones), with only the fields ci/build-app.sh writes, so no Pre-Depends, Conflicts, Breaks, Replaces, Provides, Essential and so on, and Depends only packages by name (and version): shared libraries, which a build's programs link against, and what the recipe's depends.txt names
 #   - files only in the app's own places, /usr/lib/ofapp-<id>/, /usr/share/ofapp-<id>/, /usr/share/doc/ofapp-<id>/ and its manifest, /usr/share/sprite/apps/<id>.app
 #   - only plain files, folders and symlinks that stay in those places (never by way of another of its symlinks); all root's, nothing setuid, setgid or sticky, nothing anyone else can write; plain names, each once
+#   - text the interface shows (the control file, which the Shop's page is made from, and the manifest) only in characters its fonts have
 #   - its manifest one the interface reads, as text (no control characters), with no builtin=, a glyph the interface has, and only network, sound, microphone, music and media to ask for (and lowports, a service's) (what the Shop shows, X-Sprite-Allow, the same), and a category, X-Sprite-Category, only games, and only for an app
 set -uo pipefail
 DEB=$1 ID=$2 ICONS=$3 RECIPE=$4 VERSION=${5:-}
@@ -20,10 +21,13 @@ members=$(dpkg-deb --ctrl-tarfile "$DEB" | tar -t | sed 's|^\./||' | grep -v '^$
 
 # bytes that aren't text: control characters (but tab and newline), which a line-by-line reading here could miss and a program's reading wouldn't
 odd_bytes() { LC_ALL=C tr -d '\n\t\040-\176\200-\377' | wc -c; }
+# characters the interface has no glyph for, each once, as U+XXXX: its fonts have ASCII, U+00A0 to U+017F, dashes, curly quotes, the bullet and the ellipsis, and nothing else (openframe-sprite's scripts/make-fonts.sh, which this must follow), so the minus sign U+2212, say, would show as nothing
+undrawable() { perl -CS -ne 'while (/([^\t\n\x{20}-\x{7e}\x{a0}-\x{17f}\x{2013}\x{2014}\x{2018}\x{2019}\x{201c}\x{201d}\x{2022}\x{2026}])/g) { $u{sprintf "U+%04X", ord $1} = 1 } END { print join " ", sort keys %u }' 2>/dev/null; }
 
 # Control fields, from the control file as it is: dpkg reads "Breaks : x" and "breaks: x" as Breaks, so every line must be "Field: value", a field's name as written here, or a description's line, indented
 control=$(dpkg-deb --ctrl-tarfile "$DEB" | tar -xO ./control) || bad "no control file"
 [ "$(dpkg-deb --ctrl-tarfile "$DEB" | tar -xO ./control | odd_bytes)" -eq 0 ] || bad "control: control characters"
+u=$(undrawable <<< "$control"); [ -z "$u" ] || bad "control: characters the interface can't show, in the Shop: $u (the recipe's shop.txt, perhaps)"
 odd=$(grep -nvE '^([A-Z][A-Za-z0-9-]*: [^[:space:]].*| [^[:space:]].*)$' <<< "$control" | head -3)
 [ -z "$odd" ] || bad "control: lines that aren't \"Field: value\" or a description's: $(echo $odd)"
 fields=$(sed -n 's/^\([A-Z][A-Za-z0-9-]*\): .*/\1/p' <<< "$control")
@@ -136,6 +140,7 @@ if [ "$manifest" = yes ]; then
 	[ "$(dpkg-deb --fsys-tarfile "$DEB" | tar -xO "./usr/share/sprite/apps/$ID.app" | odd_bytes)" -eq 0 ] || bad "manifest: control characters (a NUL, say), which isn't text"
 	# (the interface reads a line at a time into 768 bytes, so a longer one would be two lines to it and one here)
 	awk 'length($0) > 500 { exit 1 }' <<< "$m" || bad "manifest: a line longer than 500 bytes"
+	u=$(grep -v '^#' <<< "$m" | undrawable); [ -z "$u" ] || bad "manifest: characters the interface can't show: $u"
 	val() { sed -n "s/^$1=//p" <<< "$m" | tail -1 | sed 's/[[:space:]]*$//'; }
 	keys=$(grep -v '^#' <<< "$m" | grep '=' | sed 's/=.*//' | sort -u)
 	for k in $keys; do
