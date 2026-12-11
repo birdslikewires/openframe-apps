@@ -1,0 +1,28 @@
+Package: ofapp-calculator
+Version: 26.12.2
+Architecture: i386
+Maintainer: OpenFrame Project <noreply@openbeak.net>
+Installed-Size: 1478
+Depends: libc6 (>= 2.35), libfreetype6 (>= 2.2.1), libwayland-client0 (>= 1.20.0)
+Filename: pool/trixie-testing/ofapp-calculator_26.12.2_i386.deb
+Size: 531584
+MD5sum: 833443046cd8845028c70c8c67684b98
+SHA1: a3ccb08917bf54c74f9cf12934c015796cfc7aef
+SHA256: b758439e44e419a34ed65870e9c39eb93348755f4e1de24c246401e4476fbf09
+Section: misc
+Priority: optional
+Homepage: https://github.com/birdslikewires/openframe-apps/tree/main/apps/calculator
+Description: A calculator with a tape, so you can see your sums and use them again.
+ Calculator keeps a tape beside its keys, as an adding machine does. Each number and result goes on the tape as you work, so you can check what you've added up. Tap any number on the tape to use it again, or tap the total at the top to use the sum of all your results. Scroll the tape to look further back.
+ .
+ The sums are worked out in decimal, so money adds up to the penny. Percentages work as they do in a shop: 200 + 10% is 220, and 200 − 10% is 180. A number pad plugged in by USB works too.
+ .
+ Tear off the tape to start a fresh one. If you didn't mean to, Put back brings it back for a few seconds after. Touch and hold Calculator on the home screen to put the keys on the left, if you're left-handed.
+X-Sprite-Author: Andrew Davison
+X-Sprite-Color: 0a97a8
+X-Sprite-Community: https://github.com/birdslikewires/openframe-apps/issues
+X-Sprite-Icon: calculator
+X-Sprite-Kind: app
+X-Sprite-Licence: GPL-3.0-or-later
+X-Sprite-Name: Calculator
+
