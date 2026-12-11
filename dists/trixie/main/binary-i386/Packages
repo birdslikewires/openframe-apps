@@ -237,23 +237,23 @@ X-Sprite-Licence: BSD-3-Clause, GPL-3.0-or-later
 X-Sprite-Name: SqueezePlay
 
 Package: ofapp-terminal
-Version: 26.12.3
+Version: 26.12.4
 Architecture: i386
 Maintainer: OpenFrame Project <noreply@openbeak.net>
 Installed-Size: 1554
 Depends: libc6 (>= 2.38), libexpat1 (>= 2.0.1), libfreetype6 (>= 2.9.1), libpixman-1-0 (>= 0.30.0), libwayland-client0 (>= 1.20.0), libwayland-cursor0 (>= 1.0.2), libxkbcommon0 (>= 1.0.0), libnss-wrapper, openssh-client
-Filename: pool/trixie/ofapp-terminal_26.12.3_i386.deb
-Size: 625324
-MD5sum: 5d2cd8c4a93c491bb108dd8aa76ab2e8
-SHA1: 0a224be64528601ccc37f97463d6ae6a8ef39be8
-SHA256: e8d2f18b9edec555870426778f39e519df92ad5d367986951195e96207a9cdec
+Filename: pool/trixie/ofapp-terminal_26.12.4_i386.deb
+Size: 626344
+MD5sum: da087271e1c13f4da6fea7a54beb7c3f
+SHA1: cfaec0e25ba8c6d7bb250e89dc6a7690c4ef9a2f
+SHA256: 35179e1ff9041f9ea7bc0b5ed847e87675de1686e70116980072feabee470b9b
 Section: misc
 Priority: optional
 Homepage: https://codeberg.org/dnkl/foot
 Description: A terminal, for SSH and the command line, with a keyboard.
  A full-screen terminal for the OpenFrame, using foot, so a keyboard plugged in makes it a small terminal for reaching your other computers by SSH, or for the command line.
  .
- It needs a keyboard, plugged in or on a wireless USB receiver. Choose its layout in Settings, under Display. Scroll back with a finger, and copy and paste with Ctrl+Shift+C and Ctrl+Shift+V.
+ It needs a keyboard, plugged in or on a wireless USB receiver. Choose its layout in Settings, under Display. Scroll back with a finger, or with Shift+Page Up. Touch and hold, then drag, to select text, and copy and paste with Ctrl+Shift+C and Ctrl+Shift+V.
  .
  The Terminal runs in a space of its own and can't change anything on the OpenFrame. To look after the OpenFrame itself, turn SSH on in Settings and connect from here with ssh of@localhost. SSH keys and known hosts are kept between visits. Type exit to close it.
 X-Sprite-Allow: network
