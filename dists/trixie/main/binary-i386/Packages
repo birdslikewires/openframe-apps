@@ -149,16 +149,16 @@ X-Sprite-Licence: GPL-3.0-or-later
 X-Sprite-Name: Radio
 
 Package: ofapp-shairport-sync
-Version: 5.8.1-26.12.6
+Version: 5.8.2-26.12.7
 Architecture: i386
 Maintainer: OpenFrame Project <noreply@openbeak.net>
 Installed-Size: 1922
 Depends: libasound2t64 (>= 1.0.27), libavahi-client3 (>= 0.6.16), libavahi-common3 (>= 0.6.16), libc6 (>= 2.38), libconfig11 (>= 1.7.3), libgcc-s1 (>= 7), libgcrypt20 (>= 1.11.0), libplist-2.0-4 (>= 2.3.0), libpopt0 (>= 1.14), libsodium23 (>= 1.0.8), libsoxr0 (>= 0.1.0), libssl3t64 (>= 3.0.0), libuuid1 (>= 2.31.1), avahi-daemon, alsa-utils
-Filename: pool/trixie/ofapp-shairport-sync_5.8.1-26.12.6_i386.deb
-Size: 662448
-MD5sum: f6244fceb7e5507f4dcd83214c152a86
-SHA1: c625952ceae62eb1a252105945daeaf1b6c8ec34
-SHA256: 4d417a48cba05377ad3dff6a9fd2494fdff40736bc029f837a28a3d9cdc0a252
+Filename: pool/trixie/ofapp-shairport-sync_5.8.2-26.12.7_i386.deb
+Size: 662360
+MD5sum: 029d7c21774cdb7a80b4063d26b3cc65
+SHA1: 688dba9645584d92d94239fa8bf3774482b316de
+SHA256: 6e382e41f30a2ae5df0f7120e5558bffd3d33c5d83b17430c5e8c3dd26aea1c5
 Section: misc
 Priority: optional
 Homepage: https://github.com/mikebrady/shairport-sync
