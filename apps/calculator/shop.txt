@@ -6,6 +6,6 @@ community=https://github.com/birdslikewires/openframe-apps/issues
 
 Calculator keeps a tape beside its keys, as an adding machine does. Each number and result goes on the tape as you work, so you can check what you've added up. Tap any number on the tape to use it again, or tap the total at the top to use the sum of all your results. Scroll the tape to look further back.
 
-The sums are worked out in decimal, so money adds up to the penny. Percentages work as they do in a shop: 200 + 10% is 220, and 200 − 10% is 180. A number pad plugged in by USB works too.
+The sums are worked out in decimal, so money adds up to the penny. Percentages work as they do in a shop: 200 + 10% is 220, and 200 – 10% is 180. A number pad plugged in by USB works too.
 
 Tear off the tape to start a fresh one. If you didn't mean to, Put back brings it back for a few seconds after. Touch and hold Calculator on the home screen to put the keys on the left, if you're left-handed.
