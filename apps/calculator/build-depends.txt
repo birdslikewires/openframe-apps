@@ -1,0 +1,4 @@
+# The compiler, Wayland's client library and xdg-shell protocol, FreeType for the text, and mpdecimal for the sums (built in)
+gcc libc6-dev pkg-config libwayland-dev wayland-protocols libfreetype-dev libmpdec-dev
+# Montserrat Medium, the interface's typeface, copied into the package; and python3 to read Lucide's glyph table
+fonts-montserrat python3

@@ -1,0 +1,9 @@
+# Calculator, as the interface shows and runs it: a pocket calculator with a tape, where each number and result goes as a sum's done, to read back and to tap to use again. Drawn in software, under the status bar. It keeps its tape in its own folder, and needs nothing else.
+name=Calculator
+exec=/usr/lib/ofapp-calculator/calculator
+icon=calculator
+color=0a97a8
+bar=yes
+option.left=Left-handed
+option.left.note=Keys on the left, tape on the right.
+option.left.on=--left
