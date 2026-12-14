@@ -52,6 +52,7 @@
 #define RETRY_S 5          // Lyrion not found, or gone: looked for again this often
 #define CHECK_S 10         // ... and whether squeezelite's moved to another server
 #define ART_MAX (1 << 20)
+#define ART_WAIT_S 4       // the artwork, all of it, within this
 #define CHUNK 60000        // a chunk of the artwork: with its 24 bytes before it, well inside a datagram
 
 static int udp = -1, cli = -1;
@@ -74,6 +75,8 @@ struct status {
 	bool coverid;            // ... art is a coverid
 };
 static struct status cur;    // as it was last
+static double cur_at;        // ... when it came (its time is as of then)
+static double told_stop_at;  // told to stop, till Lyrion says it's paused (a status already on its way, playing, isn't a new start)
 static struct {
 	bool on;                 // a session of ours at the interface
 	bool live;               // ... said to be live
@@ -146,16 +149,18 @@ static size_t fetch_art(const struct status *st, uint8_t **out) {
 	else snprintf(path, sizeof path, "/music/current/cover_360x360.jpg?player=%s", mac);
 	int fd = connect_to(http_port);
 	if (fd < 0) return 0;
-	struct timeval tv = { .tv_sec = 5 };
+	struct timeval tv = { .tv_sec = 1 };
 	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
 	setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+	double until = now() + ART_WAIT_S; // (all of it by then: meanwhile nothing else is heard, a stop from the interface included)
 	char req[1024];
 	int rl = snprintf(req, sizeof req, "GET %s HTTP/1.0\r\nHost: %s:%d\r\nConnection: close\r\n\r\n", path, inet_ntoa(server), http_port);
 	uint8_t *buf = malloc(ART_MAX + 4096);
 	size_t n = 0;
 	if (buf && send(fd, req, rl, MSG_NOSIGNAL) == rl) {
 		ssize_t r;
-		while (n < ART_MAX + 4096 && (r = recv(fd, buf + n, ART_MAX + 4096 - n, 0)) > 0) n += r;
+		while (n < ART_MAX + 4096 && now() < until && (r = recv(fd, buf + n, ART_MAX + 4096 - n, 0)) > 0) n += r;
+		if (now() >= until) n = 0; // (too slow: none)
 	}
 	close(fd);
 	uint8_t *body = buf ? memmem(buf, n, "\r\n\r\n", 4) : NULL;
@@ -163,6 +168,10 @@ static size_t fetch_art(const struct status *st, uint8_t **out) {
 	body += 4;
 	size_t len = n - (body - buf);
 	if (len < 8 || len > ART_MAX) { free(buf); return 0; }
+	// all of it, if it says how much (else, cut short, a broken picture)
+	body[-1] = 0;
+	const char *cl = strcasestr((char *)buf, "\r\ncontent-length:");
+	if (cl && strtoul(cl + 17, NULL, 10) != len) { free(buf); return 0; }
 	memmove(buf, body, len);
 	*out = buf;
 	return len;
@@ -193,7 +202,13 @@ static void session_end(void) {
 
 static void send_time(void) {
 	char t[64];
-	snprintf(t, sizeof t, "%.3f %.3f", cur.time, cur.duration);
+	double e = cur.time;
+	// playing, the time's moved on since Lyrion said it (said again for a Sprite that's asked, maybe minutes after)
+	if (!replay && !strcmp(cur.mode, "play")) {
+		e += now() - cur_at;
+		if (cur.duration > 0 && e > cur.duration) e = cur.duration;
+	}
+	snprintf(t, sizeof t, "%.3f %.3f", e, cur.duration);
 	send_text("sprt", "time", t);
 }
 
@@ -229,6 +244,11 @@ static bool is_live(const struct status *st) { return st->remote && st->duration
 static void apply(const struct status *st) {
 	bool was = !strcmp(cur.mode, "play"), playing = !strcmp(st->mode, "play"), paused = !strcmp(st->mode, "pause");
 	cur = *st;
+	cur_at = now();
+	if (!playing) told_stop_at = 0;
+	// told to stop, and Lyrion's not said it's paused yet: a status on its way before that, still playing, isn't anyone starting it again (for 3 s at most)
+	if (playing && told_stop_at > 0 && (replay || cur_at - told_stop_at < 3)) return;
+	told_stop_at = 0;
 	if (!playing && !paused) {
 		session_end(); // stopped (or nothing to play, or the player's gone)
 		return;
@@ -269,12 +289,13 @@ static bool episode_title(const char *remote_title, const char *title) {
 	size_t n = strlen(title);
 	if (!n || strncmp(remote_title, title, n) || strncmp(remote_title + n, " (", 2)) return false;
 	const char *p = remote_title + n + 2;
-	bool digit = false;
+	bool digit = false, unit = false;
 	for (; *p && *p != ')'; p++) {
 		if (isdigit((unsigned char)*p)) digit = true;
-		else if (*p != 'h' && *p != 'm' && *p != ' ' && *p != ',') return false;
+		else if (*p == 'h' || *p == 'm') unit = digit;
+		else if (*p != ' ' && *p != ',') return false;
 	}
-	return digit && p[0] == ')' && !p[1];
+	return unit && p[0] == ')' && !p[1]; // (a digit, then h or m: not a station's "(2)")
 }
 
 // A line from Lyrion: our player's status (the rest, our own commands said back, aren't)
@@ -388,7 +409,10 @@ static void find_ports(void) {
 	sendto(fd, q, sizeof q, 0, (struct sockaddr *)&a, sizeof a);
 	struct pollfd p = { .fd = fd, .events = POLLIN };
 	uint8_t r[1500];
-	ssize_t n = poll(&p, 1, 1500) == 1 ? recv(fd, r, sizeof r, 0) : -1;
+	struct sockaddr_in from;
+	socklen_t fl = sizeof from;
+	ssize_t n = poll(&p, 1, 1500) == 1 ? recvfrom(fd, r, sizeof r, 0, (struct sockaddr *)&from, &fl) : -1;
+	if (n > 0 && from.sin_addr.s_addr != server.s_addr) n = -1; // (only Lyrion's own answer)
 	close(fd);
 	for (ssize_t i = 1; n > 0 && r[0] == 'E' && i + 5 <= n; ) {
 		size_t len = r[i + 4];
@@ -401,8 +425,12 @@ static void find_ports(void) {
 	}
 }
 
+static char rx[65536];       // Lyrion's command line, a line at a time
+static size_t rx_len;
+
 static void cli_close(const char *why) {
 	if (cli < 0) return;
+	rx_len = 0; // (half a line from it: not the start of the next connection's first)
 	fprintf(stderr, "Lyrion's command line: %s\n", why);
 	close(cli);
 	cli = -1;
@@ -439,7 +467,7 @@ static void told(const char *what) {
 	if (!strcmp(what, "stop")) {
 		// something newer's playing: paused (where it was, for anyone to start again from Lyrion), and our session's over
 		ses.on = false;
-		if (playing) cli_send("pause 1");
+		if (playing) { cli_send("pause 1"); told_stop_at = now(); }
 	} else if (!strcmp(what, "anew")) {
 		if (!playing && !(ses.on && !strcmp(cur.mode, "pause"))) return;
 		ses.on = false;
@@ -482,8 +510,6 @@ int main(int argc, char **argv) {
 	np_to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 	started = now();
 	next_try = started + 2; // (squeezelite connecting first)
-	static char rx[65536];
-	size_t rx_len = 0;
 	while (!quit) {
 		struct pollfd p[2] = { { .fd = udp, .events = POLLIN }, { .fd = cli, .events = POLLIN } };
 		int r = poll(p, cli >= 0 ? 2 : 1, 1000);
@@ -506,7 +532,7 @@ int main(int argc, char **argv) {
 				rx_len += n;
 				rx[rx_len] = 0;
 				char *nl, *start = rx;
-				while ((nl = strchr(start, '\n'))) {
+				while ((nl = memchr(start, '\n', rx_len - (start - rx)))) {
 					*nl = 0;
 					cli_line(start);
 					start = nl + 1;

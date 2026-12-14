@@ -72,14 +72,16 @@ fi
 
 sl="" nap="" np=""
 trap 'kill $sl $nap $np 2>/dev/null; wait $sl $np 2>/dev/null; exit 0' TERM INT
-# squeezelite-nowplaying, started (again) if it isn't running: with squeezelite's -m and -s, as they are now (they change only with the settings, which start the service again)
+# squeezelite-nowplaying, with squeezelite's -m and -s: started again with squeezelite each time, so it works out the player's MAC as squeezelite just has (an address that's come or gone since, as the network came up, gives another), and again if it ends
 np_running() { [ -n "$np" ] && kill -0 "$np" 2>/dev/null; }
 np_start() { "$D/squeezelite-nowplaying" "${NP[@]}" & np=$!; }
+np_stop() { np_running && { kill "$np" 2>/dev/null; wait "$np" 2>/dev/null; }; np=""; }
 delay=3
 while :; do
 	seen=$(sources)
 	make_args
-	np_running || np_start
+	np_stop
+	np_start
 	started=$SECONDS
 	"$D/squeezelite" "${A[@]}" &
 	sl=$!
