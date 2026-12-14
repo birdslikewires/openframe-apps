@@ -59,10 +59,10 @@ void probe_start(const char *url);
 int probe_result(char *name, size_t n);  // 0 still going, 1 it plays (its name, if it gave one, else ""), -1 it doesn't
 void probe_cancel(void);
 
-/* ---- nowplaying.c: telling the interface what's playing (Now Playing), and being told to stop for AirPlay ---- */
+/* ---- nowplaying.c: telling the interface what's playing (Now Playing), and being told to stop for something newer ---- */
 void np_init(void);
 int np_fd(void);
-void np_start(const char *station, bool by_itself); // our session starts (or another station's chosen); by_itself: not by a finger (as Radio opens, or is reopened), so it waits while AirPlay plays
+void np_start(const char *station); // our session starts (or another station's chosen)
 void np_title(const char *title);        // "Artist - Title", or "" for none
 void np_beat(void);                      // every few seconds while playing
 void np_show(void);                      // Now Playing shown, over everything, till a touch
@@ -74,7 +74,7 @@ bool np_picture(const char *path);       // the station's logo, a PNG file, as i
 bool logo_make(const uint8_t *d, size_t n, const char *path); // a logo (PNG, JPEG, WebP or SVG) to a square PNG at path; false if it can't be used
 uint32_t *logo_thumb(const char *path, int side); // a logo logo_make made, shrunk to side x side (0xRRGGBB, malloc'd); NULL if there's none
 void tz_country(char cc[3]);             // this OpenFrame's country (ISO code) by its time zone, or ""
-int np_told(void);                       // after np_fd() polls readable: 'p' stop for AirPlay, 'r' carry on, 0 nothing
+int np_told(void);                       // after np_fd() polls readable: 's' stop (something newer's playing), 0 nothing
 
 /* ---- net.c: the HDHomeRun on the network, and Radio Browser's directory ---- */
 struct tuner_channel { char number[16]; char name[96]; };

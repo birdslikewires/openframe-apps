@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Radio: telling the interface what's playing, for its Now Playing screen and the note in its
 // status bar. Items go to 127.0.0.1:5555 over UDP, as Shairport Sync sends AirPlay's: a 4-byte
-// type and code, then the data. We say who we are first ("sprt" srce, our manifest's id; asrc when
-// we've started by ourselves, as Radio opens or is reopened, which AirPlay playing holds back), then
+// type and code, then the data. We say who we are first ("sprt" srce, our manifest's id), then
 // the station (sprt name), that it's live (sprt live), the title (core minm and asar, from the
 // station's "Artist - Title"), a heartbeat every few seconds (ssnc phbt), and ssnc aend as we
 // stop, and the station's logo as its artwork (ssnc PICT, a PNG, in chunks as Shairport Sync sends
-// big items: "ssnc" "chnk", the chunk's index and how many, then the item's type and code). The interface answers to the address they come from: "sprt" paus as AirPlay starts (we
-// stop for it), and "sprt" play as it ends (we carry on).
+// big items: "ssnc" "chnk", the chunk's index and how many, then the item's type and code). The interface answers to the address they come from with "sprt" stop when something newer
+// starts playing (AirPlay, or Squeezelite as Lyrion plays to it) or an alarm rings: we stop, as Stop does, the newest winning.
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -65,8 +64,8 @@ bool np_picture(const char *path) {
 	return ok;
 }
 
-void np_start(const char *station, bool by_itself) {
-	send_item("sprt", by_itself ? "asrc" : "srce", APP_ID);
+void np_start(const char *station) {
+	send_item("sprt", "srce", APP_ID);
 	send_item("sprt", "name", station);
 	send_item("sprt", "live", NULL);
 }
@@ -96,6 +95,6 @@ int np_told(void) {
 	int r = 0;
 	ssize_t n;
 	while ((n = recv(fd, m, sizeof m, MSG_DONTWAIT)) >= 0)
-		if (n == 8 && !memcmp(m, "sprt", 4)) r = !memcmp(m + 4, "paus", 4) ? 'p' : !memcmp(m + 4, "play", 4) ? 'r' : r;
+		if (n == 8 && !memcmp(m, "sprt", 4) && !memcmp(m + 4, "stop", 4)) r = 's';
 	return r;
 }

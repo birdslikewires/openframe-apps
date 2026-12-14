@@ -3,8 +3,8 @@
 // chosen, from a tuner on your network (an HDHomeRun, found by itself: its radio channels) or
 // from the internet (Radio Browser's directory, searched by name, or a stream's address typed
 // in), each a tap to play. It plays on as you go back to the interface's home screen, and the
-// interface's Now Playing shows the station and what it's playing; it stops for AirPlay, and
-// carries on after. Stations are kept in stations.txt in its own folder.
+// interface's Now Playing shows the station and what it's playing. It stops, as Stop does, when
+// something newer starts playing (AirPlay, Squeezelite) or an alarm rings. Stations are kept in stations.txt in its own folder.
 //
 // It looks and moves as the interface's own screens do (its docs/design.md): the same colours,
 // type, buttons and spacing, and the same scrolling, and it draws nothing while nothing moves.
@@ -208,7 +208,6 @@ static void disc_start(void) {
 }
 
 static int playing = -1; // the station playing (or trying to), or -1
-static bool held;        // stopped for AirPlay, to carry on after
 
 // A tuner's channels found: the one we have taken in, and our tuner stations kept up to date (their address, and their number, if the broadcaster's moved them: by the tuner's name for it)
 static bool disc_take(void) {
@@ -484,9 +483,9 @@ static int last_state = P_STOPPED;
 // Now Playing told of a station: its name, what it's playing, and its logo if we have it
 static bool logo_sent;
 static int logo_seen;
-static void np_station(int i, bool by_itself) {
+static void np_station(int i) {
 	char p[300];
-	np_start(st[i].name, by_itself);
+	np_start(st[i].name);
 	np_title(np_line);
 	logo_path(&st[i], p, sizeof p);
 	logo_sent = np_picture(p);
@@ -505,7 +504,7 @@ static void logos_replaced(void) {
 			free(st[i].thumb);
 			st[i].thumb = NULL;
 			st[i].thumb_tried = false;
-			if (i == playing && !held) logo_sent = np_picture(p);
+			if (i == playing) logo_sent = np_picture(p);
 			any = true;
 		}
 	}
@@ -540,26 +539,25 @@ static void playing_keep(int i) {
 	if (f) { fprintf(f, "%d\n", st[i].slot); fclose(f); }
 }
 
-// by_itself: not chosen by a finger (as Radio opens, or is reopened), so it waits while AirPlay plays
-static void play_as(int i, bool by_itself) {
+// A station played, by a finger or as Radio opens (or is reopened)
+static void play_as(int i) {
 	if (i < 0 || i >= n_st) return;
 	struct station *s = &st[i];
 	char url[700];
 	if (!station_url(i, url, sizeof url)) return;
 	playing = i;
-	held = false;
 	tries_until = retry_at = 0; // (the first station's tries are its own: set again after, for it)
 	np_line[0] = 0;
 	player_play(url, s->kind == K_TUNER);
 	last_state = P_CONNECTING; // (a start that's failed already is news)
-	np_station(i, by_itself);
+	np_station(i);
 	playing_keep(i);
 	beat_at = now_ms() + 5000;
 	redraw();
 }
 // Chosen by a finger: its logo looked for now if it's due (not looked for today), so it comes as it plays
 static void play(int i) {
-	play_as(i, false);
+	play_as(i);
 	if (i >= 0 && i < n_st && logo_wanted(&st[i])) logo_start(i);
 }
 
@@ -568,9 +566,8 @@ static void stop(void) {
 	if (playing < 0) return;
 	player_stop();
 	last_state = P_STOPPED;
-	if (!held) np_end();
+	np_end();
 	playing = -1;
-	held = false;
 	np_line[0] = 0;
 	playing_keep(-1);
 	redraw();
@@ -579,9 +576,9 @@ static void stop(void) {
 // The player's news: its state, and the title as it changes
 static void player_news(void) {
 	int s = player_state();
-	if (player_title(np_line, sizeof np_line, &title_seen) && playing >= 0 && !held) np_title(np_line);
+	if (player_title(np_line, sizeof np_line, &title_seen) && playing >= 0) np_title(np_line);
 	if (s != last_state) {
-		if (s == P_FAILED && playing >= 0 && !held) {
+		if (s == P_FAILED && playing >= 0) {
 			if (now_ms() < tries_until) retry_at = now_ms() + RETRY_MS; // (the first station, as Radio opened: again in a moment)
 			else np_end(); // (nothing playing: Now Playing goes)
 		}
@@ -595,7 +592,6 @@ static void player_news(void) {
 static const char *station_line(int i, uint32_t *c) {
 	*c = C_DIM;
 	if (i == playing) {
-		if (held) return "Stopped for AirPlay";
 		int s = player_state();
 		if (s == P_CONNECTING || (s == P_FAILED && retry_at)) return "Connecting...";
 		if (s == P_FAILED) { *c = C_WARN; return player_error()[0] ? player_error() : "We couldn't play this station."; }
@@ -640,7 +636,7 @@ static void station_place(int i, int to) {
 // (up: the lifted copy; lit: the one it would swap with)
 static void draw_card(uint32_t *fb, int i, int x, int y, bool up, bool lit) {
 	struct station *s = &st[i];
-	bool on = i == playing && !held, p = lit || (!up && is_pressed(T_STATION, i));
+	bool on = i == playing, p = lit || (!up && is_pressed(T_STATION, i));
 	int r = radius(CARD_H), ct = up ? 0 : CLIP_TOP;
 	uint32_t bg = on ? (p ? C_PRESSED_CARD : C_CARD) : up ? C_GREY : p ? C_PRESSED_CARD : C_CARD;
 	if (on) {
@@ -725,7 +721,7 @@ static void draw_home(uint32_t *fb) {
 	header_title(fb, "Radio", TITLE_X, 300);
 	int right = HEAD_R;
 	right -= button(fb, right - button_w("Add"), HEAD_Y, "Add", playing >= 0 ? 1 : 0, T_ADD, 0) + 20;
-	if (playing >= 0 && !held) button(fb, right - button_w("Stop"), HEAD_Y, "Stop", 0, T_STOP, 0);
+	if (playing >= 0) button(fb, right - button_w("Stop"), HEAD_Y, "Stop", 0, T_STOP, 0);
 	if (lift.i >= 0) draw_card(fb, lift.i, (int)lround(lift.fx - lift.gx), (int)lround(lift.fy - lift.gy), true, false); // (over everything, the header too)
 	if (!n_st) {
 		icon(fb, ICON40, "boom-box", W / 2 - 20, H / 2 - 50, C_DIM);
@@ -1118,7 +1114,7 @@ static void rename_go(void) {
 	snprintf(r->name, sizeof r->name, "%s", a);
 	clean(r->name);
 	stations_save();
-	if (renaming == playing && !held && (player_state() != P_FAILED || retry_at)) np_station(renaming, false); // (Now Playing, under its new name: unless it's failed, and Now Playing's gone)
+	if (renaming == playing && (player_state() != P_FAILED || retry_at)) np_station(renaming); // (Now Playing, under its new name: unless it's failed, and Now Playing's gone)
 	renaming = -1;
 	screen = S_HOME;
 	pressed = -1;
@@ -1189,7 +1185,7 @@ static void tap(struct target *t) {
 		break;
 	case T_STOP: stop(); break;
 	case T_STATION:
-		if (t->arg == playing && !held && player_state() != P_FAILED) break; // (playing already: Stop's at the top)
+		if (t->arg == playing && player_state() != P_FAILED) break; // (playing already: Stop's at the top)
 		play(t->arg);
 		break;
 	case T_FROM_TUNER: sc[S_TUNER].pos = 0; go(S_TUNER); break;
@@ -1374,7 +1370,7 @@ int main(int argc, char **argv) {
 		if (f) { if (fscanf(f, "%d", &k) == 1) resume = station_at(k); fclose(f); }
 	}
 	if (resume >= 0) {
-		play_as(resume, true);
+		play_as(resume);
 		if (playing == resume) tries_until = now_ms() + FIRST_TRIES_MS;
 	} else if (reopened) {
 		playing_keep(-1);
@@ -1382,7 +1378,7 @@ int main(int argc, char **argv) {
 		playing_keep(-1); // (anything kept is from before it was closed)
 		for (int i = 0; i < n_st; i++)
 			if (st[i].first) {
-				play_as(i, true);
+				play_as(i);
 				if (playing == i) { np_show(); tries_until = now_ms() + FIRST_TRIES_MS; }
 				break;
 			}
@@ -1404,7 +1400,7 @@ int main(int argc, char **argv) {
 		if (lift.still_at) { int t = lift.still_at > now ? (int)(lift.still_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
 		{ int t = logo_check_at > now ? (int)(logo_check_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
 		if (kb_repeat_at) { int t = kb_repeat_at > now ? (int)(kb_repeat_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
-		if (playing >= 0 && !held) { int t = beat_at > now ? (int)(beat_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
+		if (playing >= 0) { int t = beat_at > now ? (int)(beat_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
 		if (retry_at) { int t = retry_at > now ? (int)(retry_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
 		if (logo_retry_at) { int t = logo_retry_at > now ? (int)(logo_retry_at - now) : 0; if (timeout < 0 || t < timeout) timeout = t; }
 		wl_before_poll();
@@ -1429,7 +1425,7 @@ int main(int argc, char **argv) {
 			}
 			if (made != logo_seen) { // and the playing station's, if it hadn't one
 				logo_seen = made;
-				if (playing >= 0 && !held && !logo_sent) {
+				if (playing >= 0 && !logo_sent) {
 					char p[300];
 					logo_path(&st[playing], p, sizeof p);
 					logo_sent = np_picture(p);
@@ -1443,24 +1439,17 @@ int main(int argc, char **argv) {
 		}
 		if (p[3].revents & POLLIN) {
 			int told = np_told();
-			if (told == 'p' && playing >= 0 && !held) { // AirPlay's started: stopped for it (the tuner let go), till it's over
-				player_stop();
-				held = true;
-				np_line[0] = 0;
-				redraw();
-			} else if (told == 'r' && playing >= 0 && held) {
-				play_as(playing, true); // (by itself: should AirPlay have started again meanwhile, it waits again)
-			}
+			if (told == 's' && playing >= 0) stop(); // something newer's playing (AirPlay, Squeezelite), or an alarm's ringing: it wins, as Stop does here
 		}
 		now = now_ms();
-		if (playing >= 0 && !held && now >= beat_at) {
+		if (playing >= 0 && now >= beat_at) {
 			beat_at = now + 5000;
 			if (player_state() != P_FAILED || retry_at) np_beat();
 		}
 		if (retry_at && now >= retry_at) { // the first station again, the network up by now perhaps (and the tuner's address found, if it's moved)
 			retry_at = 0;
 			char url[700];
-			if (playing >= 0 && !held && player_state() == P_FAILED && station_url(playing, url, sizeof url)) { player_play(url, st[playing].kind == K_TUNER); last_state = P_CONNECTING; }
+			if (playing >= 0 && player_state() == P_FAILED && station_url(playing, url, sizeof url)) { player_play(url, st[playing].kind == K_TUNER); last_state = P_CONNECTING; }
 		}
 		if (logo_retry_at && now >= logo_retry_at) { logo_retry_at = 0; logo_start(-1); }
 		if (now >= logo_check_at) { logo_check_at = now + LOGO_CHECK_MS; logo_start(-1); } // (any due: a day on for one with none, a week on for one with one)
@@ -1497,7 +1486,7 @@ int main(int argc, char **argv) {
 		}
 	}
 	probe_cancel();
-	if (playing >= 0) { player_stop(); if (!held) np_end(); }
+	if (playing >= 0) { player_stop(); np_end(); }
 	// gone without exit()'s tidying up: a station's or an address's thread may still be in a name lookup, and FFmpeg's TLS taken down under it would crash on the way out
 	fflush(NULL);
 	_exit(0);
