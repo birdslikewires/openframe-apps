@@ -62,7 +62,7 @@ void probe_cancel(void);
 /* ---- nowplaying.c: telling the interface what's playing (Now Playing), and being told to stop for something newer ---- */
 void np_init(void);
 int np_fd(void);
-void np_start(const char *station); // our session starts (or another station's chosen)
+void np_start(const char *station, bool by_itself); // our session starts (or another station's chosen); by_itself: not by a finger (as Radio opens, or is reopened), so it doesn't take over from what's playing
 void np_title(const char *title);        // "Artist - Title", or "" for none
 void np_beat(void);                      // every few seconds while playing
 void np_show(void);                      // Now Playing shown, over everything, till a touch

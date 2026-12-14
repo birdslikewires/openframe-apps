@@ -483,9 +483,9 @@ static int last_state = P_STOPPED;
 // Now Playing told of a station: its name, what it's playing, and its logo if we have it
 static bool logo_sent;
 static int logo_seen;
-static void np_station(int i) {
+static void np_station(int i, bool by_itself) {
 	char p[300];
-	np_start(st[i].name);
+	np_start(st[i].name, by_itself);
 	np_title(np_line);
 	logo_path(&st[i], p, sizeof p);
 	logo_sent = np_picture(p);
@@ -539,8 +539,8 @@ static void playing_keep(int i) {
 	if (f) { fprintf(f, "%d\n", st[i].slot); fclose(f); }
 }
 
-// A station played, by a finger or as Radio opens (or is reopened)
-static void play_as(int i) {
+// A station played, by a finger, or by itself as Radio opens (or is reopened): that doesn't take over from anything already playing (the interface says stop at once)
+static void play_as(int i, bool by_itself) {
 	if (i < 0 || i >= n_st) return;
 	struct station *s = &st[i];
 	char url[700];
@@ -550,14 +550,14 @@ static void play_as(int i) {
 	np_line[0] = 0;
 	player_play(url, s->kind == K_TUNER);
 	last_state = P_CONNECTING; // (a start that's failed already is news)
-	np_station(i);
+	np_station(i, by_itself);
 	playing_keep(i);
 	beat_at = now_ms() + 5000;
 	redraw();
 }
 // Chosen by a finger: its logo looked for now if it's due (not looked for today), so it comes as it plays
 static void play(int i) {
-	play_as(i);
+	play_as(i, false);
 	if (i >= 0 && i < n_st && logo_wanted(&st[i])) logo_start(i);
 }
 
@@ -1114,7 +1114,7 @@ static void rename_go(void) {
 	snprintf(r->name, sizeof r->name, "%s", a);
 	clean(r->name);
 	stations_save();
-	if (renaming == playing && (player_state() != P_FAILED || retry_at)) np_station(renaming); // (Now Playing, under its new name: unless it's failed, and Now Playing's gone)
+	if (renaming == playing && (player_state() != P_FAILED || retry_at)) np_station(renaming, false); // (Now Playing, under its new name: unless it's failed, and Now Playing's gone)
 	renaming = -1;
 	screen = S_HOME;
 	pressed = -1;
@@ -1370,7 +1370,7 @@ int main(int argc, char **argv) {
 		if (f) { if (fscanf(f, "%d", &k) == 1) resume = station_at(k); fclose(f); }
 	}
 	if (resume >= 0) {
-		play_as(resume);
+		play_as(resume, true);
 		if (playing == resume) tries_until = now_ms() + FIRST_TRIES_MS;
 	} else if (reopened) {
 		playing_keep(-1);
@@ -1378,7 +1378,7 @@ int main(int argc, char **argv) {
 		playing_keep(-1); // (anything kept is from before it was closed)
 		for (int i = 0; i < n_st; i++)
 			if (st[i].first) {
-				play_as(i);
+				play_as(i, true);
 				if (playing == i) { np_show(); tries_until = now_ms() + FIRST_TRIES_MS; }
 				break;
 			}
@@ -1439,7 +1439,8 @@ int main(int argc, char **argv) {
 		}
 		if (p[3].revents & POLLIN) {
 			int told = np_told();
-			if (told == 's' && playing >= 0) stop(); // something newer's playing (AirPlay, Squeezelite), or an alarm's ringing: it wins, as Stop does here
+			// something newer's playing (AirPlay, Squeezelite), or an alarm's ringing: it wins, as Stop does here. (Not a station that's failed, with no more tries: it's stopped already, and says why)
+			if (told == 's' && playing >= 0 && !(player_state() == P_FAILED && !retry_at)) stop();
 		}
 		now = now_ms();
 		if (playing >= 0 && now >= beat_at) {
