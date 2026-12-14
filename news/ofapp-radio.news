@@ -1,2 +1,6 @@
+26.12.19	The Radio, Squeezelite and AirPlay carry on silently while an alarm rings, and you hear them again afterwards.
+26.12.18	The Shop's pages say Squeezelite is what plays music from Lyrion on this OpenFrame, with SqueezePlay as its controls.
+26.12.17	When the Radio opens and starts a station by itself, it leaves anything already playing alone.
+26.12.16	The Radio stops when AirPlay or Squeezelite starts playing, and stays stopped.
 26.12.14	Radio now keeps the status bar at the top, so you can change the volume or open Now Playing without leaving it.
 26.12.2	Radio, for stations from an HDHomeRun tuner on your network and from the internet, in one uncluttered list.

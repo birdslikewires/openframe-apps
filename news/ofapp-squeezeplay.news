@@ -1,3 +1,5 @@
+26.12.10	The Shop's pages say Squeezelite is what plays music from Lyrion on this OpenFrame, with SqueezePlay as its controls.
+26.12.9	SqueezePlay is now the controller alone, so add Squeezelite from the Services section of the Shop to play music on this OpenFrame as well.
 26.12.7	A name given to the SqueezePlay player in Lyrion Music Server now stays, rather than going back to openframe when SqueezePlay starts again.
 26.12.6	SqueezePlay no longer flashes "Jive Lite" as it opens, and its menu comes up about 2 seconds sooner.
 26.12.5	SqueezePlay's home menu no longer has Quit, which only started it again. To close it, touch and hold its tile and choose Close.

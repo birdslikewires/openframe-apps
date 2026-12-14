@@ -1,3 +1,5 @@
+5.8.2-26.12.9	The Radio, Squeezelite and AirPlay carry on silently while an alarm rings, and you hear them again afterwards.
+5.8.2-26.12.8	AirPlay stops when the Radio or Squeezelite starts playing, as the OpenFrame plays one thing at a time.
 5.6.3-26.12.4	AirPlay can use a name of its own, set from the cog beside Shairport Sync in Settings, Services. Left empty, it's the OpenFrame's name.
 5.6.3-26.12.3	AirPlay uses the OpenFrame's name as Settings shows it, and follows it when it's changed.
 5.6.3-26.12.2	A second OpenFrame with the same name now appears as an AirPlay speaker too, as "OpenFrame #2".

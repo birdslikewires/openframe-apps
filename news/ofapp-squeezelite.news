@@ -1,0 +1,4 @@
+2.0.0.1613-26.12.7	The Radio, Squeezelite and AirPlay carry on silently while an alarm rings, and you hear them again afterwards.
+2.0.0.1613-26.12.6	The Shop's pages say Squeezelite is what plays music from Lyrion on this OpenFrame, with SqueezePlay as its controls.
+2.0.0.1613-26.12.3	Squeezelite shows what Lyrion's playing in Now Playing and the status bar, and pauses when AirPlay or the Radio starts.
+2.0.0.1613-26.12.2	Squeezelite, the Squeezebox player, is now a service of its own in the Shop, with its name, server address and extra settings in Settings, Services.
