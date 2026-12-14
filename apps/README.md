@@ -33,7 +33,7 @@ allow=network
 - `kind=screensaver` makes it a screensaver, which has no tile and is chosen in Settings under Display. An app can be one as well as having its tile, with `screensaver=yes`, as [trmnl](trmnl/) is: chosen as the screensaver, it runs the same way as one, and the touch that ends it doesn't reach it. While an app's screensaver starts, the screen fades to black over whatever was showing, and the black lifts once the app's window is up, so it should draw its first frame quickly (black, if it has more to come). `screensaver.args=` gives arguments added to `exec=` when it's started as the screensaver, checked as `exec=` is, so it can show something other than its usual screen, as [photos](photos/)' `--screensaver` slideshow does. An app with `screensaver.args=` that's already running when the screensaver's due isn't started again: it's sent SIGUSR1 to show its screensaver, and SIGUSR2 when that's over, to go back to where it was.
 - `kind=service` makes it a service, which runs in the background whatever's on the screen, such as a music server. It has no tile: it starts at boot, and is switched on and off in Settings under Services. `web=` gives the port of its own web page, which Services shows as an address and a QR code while it runs, and `memory=` the memory it needs, in MB, from 64 to 320 (otherwise 192, as an app has). [lyrion](lyrion/) is one.
 - `allow` lists what it may reach beyond the screen, from `network`, `sound` (to play), `microphone` (to record as well) `music` (to read the USB drives and network shares the OpenFrame mounts under `/media/music`, read-only) and `media` (the owner's files in `/media/internal`, read-write, and the drives and shares as `music` gives them, with the group media, so it may also ask `/run/openframe-usb-write.sock` to make a USB drive writable for a while, as [photos](photos/) does to export). Folders made in `/media/internal` get the setgid bit, and so the group media, from the folder they're in: the sandbox won't let an app set it, so a `mkdir` asking for it fails, and an app should ask for 0775 with a umask of 002 instead. A service may also ask for `lowports`, to open network ports below 1024 (as [shairport-sync](shairport-sync/)'s nqptp does, for AirPlay 2's clock on 319 and 320), the one capability it's then given. It gets none of these unless it asks.
-- An app with `sound` that sets the OpenFrame's volume from someone else's (a phone's slider, say) maps it onto a fixed range below the top, not the whole range of the card's control, which differs from codec to codec (46.5 dB on an OpenFrame 1's, 95 on an OpenFrame 2's), as [shairport-sync](shairport-sync/) does with 45 dB. Otherwise the same setting is a different level on each model. An app that turns its own sound down (squeezelite, say) needn't.
+- An app with `sound` that sets the OpenFrame's volume from someone else's (a phone's slider, say) maps it onto a fixed range below the top, not the whole range of the card's control, which differs from codec to codec (46.5 dB on an OpenFrame 1's, 95 on an OpenFrame 2's), as [shairport-sync](shairport-sync/) does with 45 dB. Otherwise the same setting is a different level on each model. An app that turns its own sound down ([squeezelite](squeezelite/), say) needn't.
 - `handle` (`normal`, `faint` or `hidden`) and `bar=yes` set how the home handle and the status bar show over it.
 - `touch=yes` gives the app the touchscreen as touch (Wayland's wl_touch), for an app that does more with a finger than a mouse could, as [terminal](terminal/)'s foot scrolls with a drag. Otherwise the touchscreen reaches it as a mouse with its left button, which is what SDL, X11 and most programs expect. A USB mouse is always a mouse.
 - `option.<name>=<label>` gives an app a switch of its own, up to two, in the sheet that holding its tile opens, under Open at startup. `option.<name>.note=` is a line or two under it, up to 120 characters, and `option.<name>.default=` is `on` or `off` (off if it isn't given) until the owner changes it. `option.<name>.on=` and `option.<name>.off=` are arguments added to `exec=` while it's on or off, checked as `exec=` is. An app running when its switch changes is started again. [hamclock](hamclock/)'s Allow remote control turns its web servers off:
@@ -45,12 +45,28 @@ allow=network
   option.remote.off=-w -1 -r -1 -e -1
   ```
 
-- A service can have options too, set from the cog beside its switch in Settings, Services, and it's started again when one changes. Its options can be switches, as above, or something typed, with `option.<name>.type=text`. With `type=name` it's a name, and empty means the OpenFrame's own name. A typed option reaches the service as the environment variable `SPRITE_OPTION_<NAME>`, its name in capitals, and not at all while it's empty. [shairport-sync](shairport-sync/)'s name on AirPlay is one:
+- A service can have options too, set from the cog beside its switch in Settings, Services, and it's started again when one changes. Its options can be switches, as above, or something typed, with `option.<name>.type=text`. With `type=name` it's a name, and empty means the OpenFrame's own name. A service can have three options, where an app has two switches. Something typed can be up to 120 characters, or 40 for a name, and `option.<name>.empty=` is what its row shows while it's empty, in place of None, up to 40 characters. A typed option reaches the service as the environment variable `SPRITE_OPTION_<NAME>`, its name in capitals, and not at all while it's empty. Whether a service is on, and its options, are kept in `settings/services.txt` on OF-BOOT, as `<id>=on` and `<id>.<name>=`, so they can be edited from a computer too. One the service keeps itself, because something else can change it, has `option.<name>.live=<file>`, a file in the service's folder: Settings shows what's in it and writes it there, and the service gets no environment variable for it. [shairport-sync](shairport-sync/)'s name on AirPlay is one:
 
   ```
   option.name=Name on AirPlay
   option.name.type=name
   option.name.note=As iPhones, iPads and Macs list it. Leave it empty to use the OpenFrame's name.
+  ```
+
+  [squeezelite](squeezelite/) has the Lyrion server it plays from, and a line of its own options for anyone who wants to tune it further:
+
+  ```
+  option.server=Lyrion server
+  option.server.type=text
+  option.server.empty=Found on the network
+  ```
+
+  Its name is one Lyrion can change, so squeezelite keeps it in its folder, and Settings shows and sets that file:
+
+  ```
+  option.name=Name in Lyrion
+  option.name.type=name
+  option.name.live=player-name
   ```
 
 Every app runs in a sandbox, as a user of its own. It can't write to the system, can't see `/home` or OF-BOOT, and has one folder of its own to keep things in, its `$HOME` at `/var/lib/sprite-apps/<id>`. Its memory and processes are limited too.

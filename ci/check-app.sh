@@ -183,10 +183,10 @@ if [ "$manifest" = yes ]; then
 		case "$a" in network|sound|microphone|music|media) ;; lowports) [ "$kind" = service ] || bad "manifest: allow=lowports is for a service" ;; *) bad "manifest: allow=$a (network, sound, microphone, music, media, or lowports for a service)" ;; esac
 	done
 	[ "$(echo $(val allow))" = "$(echo $(dpkg-deb -f "$DEB" X-Sprite-Allow))" ] || bad "X-Sprite-Allow, which the Shop shows, isn't the manifest's allow="
-	# an app's own switches, in its tile's sheet, or a service's, in its settings, up to two: option.<name>=<label> (up to 40 characters), a note under it (.note=, up to 120), on or off to begin with (.default=), and the arguments added to exec= while it's on (.on=) or off (.off=), as exec='s are; or, a service's only, something typed (.type=text, or name for a name that's the OpenFrame's own while it's empty), which the service is given as SPRITE_OPTION_<NAME>
-	opts=$(grep -v '^#' <<< "$m" | sed -nE 's/^option\.([^=]*)=.*/\1/p' | sed -E 's/\.(note|default|on|off|type)$//' | sort -u)
+	# an app's own switches, in its tile's sheet, up to two, or a service's, in its settings, up to three: option.<name>=<label> (up to 40 characters), a note under it (.note=, up to 120), on or off to begin with (.default=), and the arguments added to exec= while it's on (.on=) or off (.off=), as exec='s are; or, a service's only, something typed (.type=text, or name for a name that's the OpenFrame's own while it's empty), which the service is given as SPRITE_OPTION_<NAME>, with what its row shows while it's empty (.empty=, up to 40, in place of None), and, for one the service keeps itself as something else can change it, the file in its folder it's in (.live=, which Settings shows and sets, in place of services.txt)
+	opts=$(grep -v '^#' <<< "$m" | sed -nE 's/^option\.([^=]*)=.*/\1/p' | sed -E 's/\.(note|default|on|off|type|empty|live)$//' | sort -u)
 	for o in $opts; do
-		[[ "$o" =~ ^[a-z0-9_]{1,23}$ ]] || { bad "manifest: option.$o isn't an option's name (a-z, 0-9 and _, up to 23) and what it has (=, .note=, .default=, .on=, .off=, .type=)"; continue; }
+		[[ "$o" =~ ^[a-z0-9_]{1,23}$ ]] || { bad "manifest: option.$o isn't an option's name (a-z, 0-9 and _, up to 23) and what it has (=, .note=, .default=, .on=, .off=, .type=, .empty=, .live=)"; continue; }
 		[ "$kind" != screensaver ] || bad "manifest: option.$o, for an app or a service (a screensaver has nowhere to set it)"
 		v=$(val "option\.$o"); [ -n "$v" ] && [ "${#v}" -le 40 ] || bad "manifest: option.$o= (its label, up to 40 characters)"
 		v=$(val "option\.$o\.note"); [ "${#v}" -le 120 ] || bad "manifest: option.$o.note= longer than 120"
@@ -194,6 +194,7 @@ if [ "$manifest" = yes ]; then
 		case "$t" in
 			""|switch)
 				v=$(val "option\.$o\.default"); case "$v" in ""|on|off) ;; *) bad "manifest: option.$o.default=$v (on or off)" ;; esac
+				[ -z "$(val "option\.$o\.empty")$(val "option\.$o\.live")" ] || bad "manifest: option.$o.empty= or .live= for a switch (they're for something typed)"
 				for w in on off; do
 					v=$(val "option\.$o\.$w"); [ -z "$v" ] || [[ "$v" =~ ^[A-Za-z0-9_@%+=:,./-]+(\ [A-Za-z0-9_@%+=:,./-]+)*$ ]] || bad "manifest: option.$o.$w= isn't arguments, as exec='s are"
 				done
@@ -201,12 +202,18 @@ if [ "$manifest" = yes ]; then
 			text|name)
 				[ "$kind" = service ] || bad "manifest: option.$o.type=$t, for a service (an app's sheet has only switches)"
 				v=$(val "option\.$o\.default"); [ "${#v}" -le 40 ] || bad "manifest: option.$o.default= longer than 40"
+				v=$(val "option\.$o\.empty"); [ "${#v}" -le 40 ] || bad "manifest: option.$o.empty= longer than 40"
+				v=$(val "option\.$o\.live"); [ -z "$v" ] || [[ "$v" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || bad "manifest: option.$o.live=$v isn't a file's name in the service's folder (letters, digits, . _ and -, up to 64)"
 				[ -z "$(val "option\.$o\.on")$(val "option\.$o\.off")" ] || bad "manifest: option.$o.on= or .off= for a typed option (it's given as SPRITE_OPTION_${o^^})"
 				;;
 			*) bad "manifest: option.$o.type=$t (switch, text or name)" ;;
 		esac
 	done
-	[ "$(wc -w <<< "$opts")" -le 2 ] || bad "manifest: more than two options"
+	if [ "$kind" = service ]; then
+		[ "$(wc -w <<< "$opts")" -le 3 ] || bad "manifest: more than three options (a service's settings take three)"
+	else
+		[ "$(wc -w <<< "$opts")" -le 2 ] || bad "manifest: more than two options (an app's sheet takes two)"
+	fi
 fi
 
 [ "$FAILS" -eq 0 ] || { echo "$PKG: $FAILS problem(s)"; exit 1; }
