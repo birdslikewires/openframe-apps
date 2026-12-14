@@ -7,7 +7,7 @@
 // station's "Artist - Title"), a heartbeat every few seconds (ssnc phbt), and ssnc aend as we
 // stop, and the station's logo as its artwork (ssnc PICT, a PNG, in chunks as Shairport Sync sends
 // big items: "ssnc" "chnk", the chunk's index and how many, then the item's type and code). The interface answers to the address they come from with "sprt" stop when something newer
-// starts playing (AirPlay, or Squeezelite as Lyrion plays to it) or an alarm rings: we stop, as Stop does, the newest winning.
+// starts playing (AirPlay, or Squeezelite as Lyrion plays to it), or an alarm rings over a DAC that can't be muted: we stop, as Stop does, the newest winning. An alarm otherwise mutes us (the interface's doing), and we play on under it.
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <netinet/in.h>

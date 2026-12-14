@@ -10,6 +10,6 @@ Shairport Sync makes the OpenFrame an AirPlay 2 speaker. Choose it on an iPhone,
 
 Several speakers can play together in time, so the OpenFrame can join HomePods, other AirPlay speakers or more OpenFrames around the house, all in step.
 
-The OpenFrame plays one thing at a time, whatever started last. If the Radio or Squeezelite starts playing, or an alarm rings, AirPlay stops, and the OpenFrame drops off your device's list of speakers for a moment.
+The OpenFrame plays one thing at a time, whatever started last. If the Radio or Squeezelite starts playing, AirPlay stops, and the OpenFrame drops off your device's list of speakers for a moment. While an alarm rings, AirPlay carries on silently, and you hear it again afterwards.
 
 It appears under the OpenFrame's name, or a name of its own, set from the cog beside it in Settings, Services. It runs in the background, whatever is on the screen.

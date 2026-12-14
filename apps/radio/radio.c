@@ -4,7 +4,7 @@
 // from the internet (Radio Browser's directory, searched by name, or a stream's address typed
 // in), each a tap to play. It plays on as you go back to the interface's home screen, and the
 // interface's Now Playing shows the station and what it's playing. It stops, as Stop does, when
-// something newer starts playing (AirPlay, Squeezelite) or an alarm rings. Stations are kept in stations.txt in its own folder.
+// something newer starts playing (AirPlay, Squeezelite), or an alarm rings over a DAC that can't be muted (otherwise it plays on under the alarm, muted). Stations are kept in stations.txt in its own folder.
 //
 // It looks and moves as the interface's own screens do (its docs/design.md): the same colours,
 // type, buttons and spacing, and the same scrolling, and it draws nothing while nothing moves.
@@ -1439,7 +1439,7 @@ int main(int argc, char **argv) {
 		}
 		if (p[3].revents & POLLIN) {
 			int told = np_told();
-			// something newer's playing (AirPlay, Squeezelite), or an alarm's ringing: it wins, as Stop does here. (Not a station that's failed, with no more tries: it's stopped already, and says why)
+			// something newer's playing (AirPlay, Squeezelite), or an alarm's ringing that can't mute us: it wins, as Stop does here. (Not a station that's failed, with no more tries: it's stopped already, and says why)
 			if (told == 's' && playing >= 0 && !(player_state() == P_FAILED && !retry_at)) stop();
 		}
 		now = now_ms();
