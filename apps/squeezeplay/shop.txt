@@ -1,13 +1,13 @@
-summary=Play your media from Lyrion Music Server.
+summary=Control Lyrion Music Server and its players.
 author=Logitech, Adrian Smith, Ralph Irving and contributors
 licence=BSD-3-Clause, GPL-3.0-or-later
 source=https://github.com/ralph-irving/jivelite
 community=https://forums.lyrion.org/
 
-SqueezePlay makes your OpenFrame a Squeezebox again. It plays audio served by Lyrion Music Server and its touch controls let you control it locally, or on any other player in the house.
+SqueezePlay makes your OpenFrame a Squeezebox again. Its touch controls play music from Lyrion Music Server, on this OpenFrame or on any other player in the house.
 
-It needs Lyrion running on a computer of some type on your network, but you can run both right here from your OpenFrame. Look for Lyrion Music Server in the Services section of the Shop.
+It needs Lyrion running on a computer of some type on your network, but you can run it right here on your OpenFrame. Look for Lyrion Music Server in the Services section of the Shop.
 
-This version of SqueezePlay uses JiveLite, the interface Squeezebox Touch and Radio owners will recognise, with the skin made for 800x480 screens, and squeezelite as the underlying player.
+To play music on this OpenFrame as well, add Squeezelite from the Services section of the Shop. Without it, SqueezePlay controls your other players only.
 
-The OpenFrame's own mixer sets the maximum volume SqueezePlay can output. If you use a USB DAC in direct mode and want the music exactly as it is, set the player's volume to stay at 100% in Lyrion's player settings, under Audio.
+This version of SqueezePlay uses JiveLite, the interface Squeezebox Touch and Radio owners will recognise, with the skin made for 800x480 screens.

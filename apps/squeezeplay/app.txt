@@ -1,7 +1,7 @@
-# SqueezePlay, as the interface shows and runs it: JiveLite, the Squeezebox interface, and squeezelite, the player, started together by the launcher. It needs the network for Lyrion Music Server, and sound to play.
+# SqueezePlay, as the interface shows and runs it: JiveLite, the Squeezebox interface, which controls Lyrion Music Server's players, over the network. The player here, Squeezelite, is a service of its own, so SqueezePlay has no sound.
 name=SqueezePlay
 exec=/usr/lib/ofapp-squeezeplay/squeezeplay
 icon=list-music
 color=2a8c82
 display=x11
-allow=network sound
+allow=network

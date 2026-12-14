@@ -1,30 +1,11 @@
 #!/bin/sh
-# SqueezePlay: squeezelite plays and JiveLite is the screen. They start together, squeezelite is started again if it ends, and it stops when JiveLite does; closing the app stops both.
+# SqueezePlay: JiveLite, the Squeezebox interface, controlling any player Lyrion knows. The player on this OpenFrame is Squeezelite, a service of its own (from the Shop, switched on and off in Settings, Services); SqueezePlay finds it as Lyrion lists it, by the OpenFrame's MAC address, and shows its sound in the visualisers.
 D=/usr/lib/ofapp-squeezeplay
 S="$HOME/.jivelite/userpath/settings"
-# The player's name is kept by Lyrion, which can rename it. squeezelite saves a new name from Lyrion in $N and announces it as it starts (-N), so a rename stays through restarts and updates. The first time SqueezePlay runs, $N starts as the OpenFrame's name, as Settings shows it under About. An OpenFrame that ran SqueezePlay before this has no $N, so it announces no name and Lyrion keeps the one it already has.
-N="$HOME/player-name"
-if [ ! -e "$S/SelectSkin.lua" ] && [ ! -e "$N" ]; then
-	name=$(sed -n 's/^PRETTY_HOSTNAME=//p' /etc/machine-info 2>/dev/null | sed 's/^"\(.*\)"$/\1/; s/\\\(.\)/\1/g')
-	[ -n "$name" ] || name=$(head -n 1 /etc/hostname 2>/dev/null)
-	[ -n "$name" ] && [ "$name" != openframe ] || name=OpenFrame
-	printf '%s' "$name" > "$N"
-fi
 mkdir -p "$S"
 # The first time, straight to the skin made for 800x480 screens, in English, rather than JiveLite's welcome, which asks for a language and then offers every skin it has. Both can be changed in its Settings.
 [ -e "$S/SelectSkin.lua" ] || echo 'settings = {skin="JogglerSkin",}' > "$S/SelectSkin.lua"
 [ -e "$S/SetupLanguage.lua" ] || echo 'settings = {locale="EN",}' > "$S/SetupLanguage.lua"
 [ -e "$S/SetupWelcome.lua" ] || echo 'settings = {setupDone=true,}' > "$S/SetupWelcome.lua"
-# Named as above (-N), sharing its sound for JiveLite's visualisers (-v), and letting go of the sound card 5 seconds after it stops (-C 5), for anything else that wants it. Started again 3 seconds after it ends, as it gives up as it starts if it can't open the sound (a DAC in direct mode that Shairport Sync's playing through, say), and stopped with JiveLite.
-(
-	trap 'kill $P 2>/dev/null; exit' TERM
-	while :; do
-		"$D/bin/squeezelite" -N "$N" -v -C 5 &
-		P=$!
-		wait $P
-		sleep 3
-	done
-) &
-trap 'kill $! 2>/dev/null' EXIT
 # To change one of JiveLite's own files (its share/jive/jive/InputToActionMap.lua, say, for a remote control), put a copy in $HOME/.jivelite/userpath with the same path under it (userpath/jive/InputToActionMap.lua). JiveLite looks there first, and updates leave that folder alone. Applets of your own go in userpath/applets. A copy doesn't pick up later changes to the original.
-JIVE_NOCURSOR=1 "$D/bin/jivelite"
+exec env JIVE_NOCURSOR=1 "$D/bin/jivelite"

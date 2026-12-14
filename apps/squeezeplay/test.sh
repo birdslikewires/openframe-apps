@@ -1,8 +1,6 @@
-# squeezelite runs, and was built with the formats and features the recipe asks for.
 D=/usr/lib/ofapp-squeezeplay
-set +e; "$D/bin/squeezelite" -? > usage.txt 2>&1; set -e
-grep -q '^Squeezelite 2\.' usage.txt
-for o in LINKALL RESAMPLE DSD OPUS VISEXPORT; do grep -q "^Build options:.* $o\b" usage.txt || { echo "squeezelite isn't built with $o"; exit 1; }; done
+# The player is a service of its own now (ofapp-squeezelite), not here.
+[ ! -e "$D/bin/squeezelite" ] || { echo "squeezelite is still in SqueezePlay"; exit 1; }
 # JiveLite has everything it links against but SDL, which the interface brings (it isn't installed here, so JiveLite can't start).
 missing=$(ldd "$D/bin/jivelite" | awk '/not found/ { print $1 }')
 [ "$missing" = libSDL-1.2.so.0 ] || { echo "jivelite is missing: $missing"; exit 1; }
