@@ -7,10 +7,13 @@
 #   - extra settings, squeezelite's own options, separated by spaces (no quotes or other shell syntax), after ours, so each wins over ours. One naming the player (-n or -N) takes the place of ours.
 # Ours share the sound for SqueezePlay's visualisers (-v), and let go of the sound card 5 seconds after the music stops (-C 5), for anything else that wants it, Shairport Sync, say.
 #
+# Beside it runs squeezelite-nowplaying (nowplaying.c), which asks Lyrion what it's playing on this player and tells the interface, for Now Playing and the note in the status bar, and pauses the player for AirPlay or an alarm. It's given squeezelite's -m and -s, so it finds the same player on the same server, and started again if it ends.
+#
 # squeezelite is started again here when it ends, rather than the service ending and the helper starting it again (which it allows only five times in ten minutes): it gives up as it starts if it can't open the sound, as when a DAC in direct mode is playing something else, and that's to be expected. It's tried again 3 seconds later, and for one that keeps ending at once (extra settings it doesn't take, say), longer each time, up to a minute. It's started again too, the new way, when the OpenFrame's name or where its sound goes changes (/etc/asound.conf, from of-audio): squeezelite looks at the sound card's rates only as it starts.
 #
 #   squeezelite-service            the service
 #   squeezelite-service --args     only print what squeezelite would be started with, one argument a line (test.sh)
+#   squeezelite-service --np-args  ... and squeezelite-nowplaying
 D=/usr/lib/ofapp-squeezelite
 ASOUND=/etc/asound.conf
 INFO=${OF_MACHINE_INFO:-/etc/machine-info}
@@ -51,20 +54,32 @@ make_args() {
 	fi
 	[ -n "${SPRITE_OPTION_SERVER:-}" ] && A+=(-s "$SPRITE_OPTION_SERVER")
 	A+=("${extra[@]}")
+	# squeezelite-nowplaying's: squeezelite's -m and -s, the last of each (as squeezelite takes them, each followed by its value)
+	local i m="" s=""
+	for ((i = 0; i + 1 < ${#A[@]}; i++)); do
+		case "${A[i]}" in -m) m=${A[i + 1]} ;; -s) s=${A[i + 1]} ;; esac
+	done
+	NP=()
+	[ -n "$m" ] && NP+=(-m "$m")
+	[ -n "$s" ] && NP+=(-s "$s")
 }
 
-if [ "$1" = --args ]; then
+if [ "$1" = --args ] || [ "$1" = --np-args ]; then
 	make_args
-	printf '%s\n' "${A[@]}"
+	if [ "$1" = --args ]; then printf '%s\n' "${A[@]}"; else printf '%s\n' "${NP[@]}"; fi
 	exit 0
 fi
 
-sl="" nap=""
-trap 'kill $sl $nap 2>/dev/null; wait $sl 2>/dev/null; exit 0' TERM INT
+sl="" nap="" np=""
+trap 'kill $sl $nap $np 2>/dev/null; wait $sl $np 2>/dev/null; exit 0' TERM INT
+# squeezelite-nowplaying, started (again) if it isn't running: with squeezelite's -m and -s, as they are now (they change only with the settings, which start the service again)
+np_running() { [ -n "$np" ] && kill -0 "$np" 2>/dev/null; }
+np_start() { "$D/squeezelite-nowplaying" "${NP[@]}" & np=$!; }
 delay=3
 while :; do
 	seen=$(sources)
 	make_args
+	np_running || np_start
 	started=$SECONDS
 	"$D/squeezelite" "${A[@]}" &
 	sl=$!
@@ -82,6 +97,7 @@ while :; do
 			break
 		fi
 		nap=""
+		np_running || { echo "squeezelite-nowplaying ended: starting it again"; np_start; }
 		[ "$(sources)" = "$seen" ] && continue
 		echo "The OpenFrame's name or where its sound goes has changed: starting squeezelite again"
 		changed=yes

@@ -42,3 +42,64 @@ SPRITE_OPTION_SERVER=192.168.1.91 SPRITE_OPTION_ARGS='-e dsd -u hLE -C 1' "$P/sq
 mapfile -t A < args.txt
 "$P/squeezelite" "${A[@]}" -l > list.txt 2>&1 || { echo "squeezelite didn't take its arguments:"; cat list.txt; exit 1; }
 grep -q "Output devices:" list.txt || { echo "squeezelite didn't list the sound cards:"; cat list.txt; exit 1; }
+
+# squeezelite-nowplaying is given squeezelite's -m and -s (the last of each), and nothing else
+[ -z "$("$P/squeezelite-service" --np-args)" ] || { echo "squeezelite-nowplaying given arguments it shouldn't have"; exit 1; }
+got=$(SPRITE_OPTION_SERVER=192.168.1.91 SPRITE_OPTION_ARGS='-m 00:11:22:33:44:55 -s 10.0.0.2 -C 1' "$P/squeezelite-service" --np-args | paste -sd' ')
+[ "$got" = "-m 00:11:22:33:44:55 -s 10.0.0.2" ] || { echo "squeezelite-nowplaying given: $got"; exit 1; }
+
+# and tells the interface what Lyrion says, as Lyrion says it (each line URL-encoded, the track's details after "playlist index"): a track starting, then the next with artwork, a pause and carrying on, told to stop for something newer (paused, and left so) and started again from Lyrion, a station, and stopping
+M=02:0e:8e:24:cd:0a
+st() { # mode time [track fields...]
+	local l="02%3A0e%3A8e%3A24%3Acd%3A0a status - 1 tags%3AadlcKNx subscribe%3A0 player_name%3AKitchen player_connected%3A1 power%3A1 mode%3A$1 time%3A$2"
+	shift 2
+	[ $# -gt 0 ] && l+=" playlist%20index%3A0 $*"
+	echo "$l"
+}
+{
+	st play 0.5 "id%3A4 title%3ABehold artist%3AHudson%20Mohawke album%3ACry%20Sugar duration%3A140.013 remote%3A0"
+	echo "02%3A0e%3A8e%3A24%3Acd%3A0a pause 1"
+	st play 0 "id%3A5 title%3AIntentions artist%3AHudson%20Mohawke album%3ACry%20Sugar duration%3A201.5 coverid%3Aab12cd34 remote%3A0"
+	st pause 12.25 "id%3A5 title%3AIntentions artist%3AHudson%20Mohawke album%3ACry%20Sugar duration%3A201.5 coverid%3Aab12cd34 remote%3A0"
+	st play 12.25 "id%3A5 title%3AIntentions artist%3AHudson%20Mohawke album%3ACry%20Sugar duration%3A201.5 coverid%3Aab12cd34 remote%3A0"
+	echo "told stop"
+	st pause 20 "id%3A5 title%3AIntentions artist%3AHudson%20Mohawke album%3ACry%20Sugar duration%3A201.5 coverid%3Aab12cd34 remote%3A0"
+	st play 20 "id%3A5 title%3AIntentions artist%3AHudson%20Mohawke album%3ACry%20Sugar duration%3A201.5 coverid%3Aab12cd34 remote%3A0"
+	st play 3 "id%3A-9 title%3AThe%20Gloaming artist%3ARadiohead remote%3A1 remote_title%3ABBC%20Radio%206%20Music artwork_url%3Ahttp%3A%2F%2Fexample.org%2Flogo.png"
+	st stop 0
+} | "$P/squeezelite-nowplaying" --replay "$M" > np.txt
+cat > np-expected.txt <<'END'
+sprt srce squeezelite
+sprt name
+core minm Behold
+core asar Hudson Mohawke
+core asal Cry Sugar
+sprt time 0.500 140.013
+ssnc PICT
+core minm Intentions
+sprt time 0.000 201.500
+ssnc PICT ab12cd34
+ssnc paus
+sprt time 12.250 201.500
+ssnc pres
+sprt time 12.250 201.500
+> 02:0e:8e:24:cd:0a pause 1
+sprt srce squeezelite
+sprt name
+core minm Intentions
+core asar Hudson Mohawke
+core asal Cry Sugar
+sprt time 20.000 201.500
+ssnc PICT ab12cd34
+ssnc aend
+sprt srce squeezelite
+sprt name BBC Radio 6 Music
+sprt live
+core minm The Gloaming
+core asar Radiohead
+core asal
+sprt time 3.000 0.000
+ssnc PICT http://example.org/logo.png
+ssnc aend
+END
+diff np-expected.txt np.txt || { echo "squeezelite-nowplaying didn't say what it should"; exit 1; }

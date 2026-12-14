@@ -19,7 +19,10 @@ umake -C squeezelite -j"$(nproc)" \
 	OPTS="-DLINKALL -DRESAMPLE -DDSD -DOPUS -DVISEXPORT -DUSE_SSL -DNO_SSLSYM" \
 	> squeezelite.log 2>&1 || { tail -40 squeezelite.log; exit 1; }
 
-install -s -m 755 squeezelite/squeezelite "$DESTDIR$APPDIR/"
+# what Lyrion's playing, for the interface's Now Playing (nowplaying.c, ours)
+cc -O2 -Wall -Wextra -o squeezelite-nowplaying "$RECIPE/nowplaying.c"
+
+install -s -m 755 squeezelite/squeezelite squeezelite-nowplaying "$DESTDIR$APPDIR/"
 install -m 755 "$RECIPE/squeezelite-service" "$DESTDIR$APPDIR/"
 {
 	cat "$RECIPE/copyright"

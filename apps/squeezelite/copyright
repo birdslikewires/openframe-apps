@@ -8,7 +8,7 @@ Copyright: 2012-2015 Adrian Smith
 License: GPL-3.0-or-later
 Comment: Squeezelite, the player. Its full licence, with its additional permission for OpenSSL, follows. The source, as built, is published beside the package, at https://apps.openbeak.net/source/ofapp-squeezelite/<version>/
 
-Files: usr/lib/ofapp-squeezelite/squeezelite-service recipe/*
+Files: usr/lib/ofapp-squeezelite/squeezelite-service usr/lib/ofapp-squeezelite/squeezelite-nowplaying recipe/*
 Copyright: 2026 Andrew Davison
 License: GPL-3.0-or-later
 Comment: The run script, recipe and manifest, from https://github.com/birdslikewires/openframe-apps

@@ -1,7 +1,7 @@
 # Squeezelite, a Squeezebox player for Lyrion Music Server, as a service: it runs in the background, whatever's on the screen, so Lyrion, or any app or phone that controls it, can play music here. SqueezePlay, on the screen, is one way to control it, but it needn't be there.
 name=Squeezelite
 exec=/usr/lib/ofapp-squeezelite/squeezelite-service
-icon=boom-box
+icon=list-music
 color=2a8c82
 kind=service
 memory=64
