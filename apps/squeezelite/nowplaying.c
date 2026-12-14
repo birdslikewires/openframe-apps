@@ -67,6 +67,7 @@ static volatile sig_atomic_t quit;
 struct status {
 	char mode[8];            // play, pause or stop
 	double time, duration;   // seconds in, and the track's length (0: none)
+	bool episode;            // a podcast's episode: a stream with a length, though Lyrion may not know it yet
 	bool remote;             // a stream
 	char id[32], title[256], artist[256], album[256], station[256];
 	char art[512];           // what the artwork is (its coverid, or its URL), "" for none
@@ -220,8 +221,9 @@ static void send_details(void) {
 	ses.sent = true;
 }
 
-// A stream without a length is live (a radio station): no times. Said as the session starts, so one that changes starts another
-static bool is_live(const struct status *st) { return st->remote && st->duration <= 0; }
+// A stream without a length is live (a radio station): no times. Said as the session starts, so one that changes starts another.
+// A podcast's episode never is, though its length comes only once Lyrion's looked: its times show then
+static bool is_live(const struct status *st) { return st->remote && st->duration <= 0 && !st->episode; }
 
 // Lyrion's said what we're doing now
 static void apply(const struct status *st) {
@@ -262,6 +264,19 @@ static int url_decode(char *s) {
 	return o - s;
 }
 
+// A podcast's remote_title: its title, then only a length in brackets, "Title (37m)" or "(1h, 29m)". (Not a station's name, even one that's its title, as a station's with nothing on can be, with more in brackets: "Virgin Radio UK (Top 40...)")
+static bool episode_title(const char *remote_title, const char *title) {
+	size_t n = strlen(title);
+	if (!n || strncmp(remote_title, title, n) || strncmp(remote_title + n, " (", 2)) return false;
+	const char *p = remote_title + n + 2;
+	bool digit = false;
+	for (; *p && *p != ')'; p++) {
+		if (isdigit((unsigned char)*p)) digit = true;
+		else if (*p != 'h' && *p != 'm' && *p != ' ' && *p != ',') return false;
+	}
+	return digit && p[0] == ')' && !p[1];
+}
+
 // A line from Lyrion: our player's status (the rest, our own commands said back, aren't)
 static void cli_line(char *line) {
 	char *save = NULL, *tok = strtok_r(line, " ", &save);
@@ -272,6 +287,7 @@ static void cli_line(char *line) {
 	if (!tok || strcmp(tok, "status")) return;
 	struct status st = { .mode = "stop" };
 	bool track = false, connected = true, any = false;
+	double length = 0; // (the player's own idea of the track's length: a podcast's, where the track's says 0)
 	while ((tok = strtok_r(NULL, " ", &save))) {
 		url_decode(tok);
 		char *v = strchr(tok, ':');
@@ -282,6 +298,7 @@ static void cli_line(char *line) {
 			if (!strcmp(tok, "mode")) snprintf(st.mode, sizeof st.mode, "%s", v);
 			else if (!strcmp(tok, "time")) st.time = atof(v);
 			else if (!strcmp(tok, "player_connected")) connected = !!atoi(v);
+			else if (!strcmp(tok, "duration")) length = atof(v);
 			continue;
 		}
 		if (!strcmp(tok, "id")) snprintf(st.id, sizeof st.id, "%s", v);
@@ -295,6 +312,10 @@ static void cli_line(char *line) {
 		else if (!strcmp(tok, "artwork_url") && v[0]) { snprintf(st.art, sizeof st.art, "%s", v); st.coverid = false; }
 	}
 	if (!connected || !any) snprintf(st.mode, sizeof st.mode, "stop");
+	if (st.duration <= 0 && length > 0) st.duration = length; // (a podcast: a stream with a length, so not live, and its times shown)
+	// a stream's remote_title is its station only while it's live. A podcast's is the episode's title again, with the feed's idea of its length, "Title (37m)", from the start: an episode
+	if (st.remote && episode_title(st.station, st.title)) st.episode = true;
+	if (!is_live(&st)) st.station[0] = 0;
 	if (st.remote && st.coverid) st.coverid = false; // (a stream's coverid is Lyrion's own, for the current track)
 	apply(&st);
 }

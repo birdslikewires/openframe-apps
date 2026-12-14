@@ -48,10 +48,10 @@ grep -q "Output devices:" list.txt || { echo "squeezelite didn't list the sound 
 got=$(SPRITE_OPTION_SERVER=192.168.1.91 SPRITE_OPTION_ARGS='-m 00:11:22:33:44:55 -s 10.0.0.2 -C 1' "$P/squeezelite-service" --np-args | paste -sd' ')
 [ "$got" = "-m 00:11:22:33:44:55 -s 10.0.0.2" ] || { echo "squeezelite-nowplaying given: $got"; exit 1; }
 
-# and tells the interface what Lyrion says, as Lyrion says it (each line URL-encoded, the track's details after "playlist index"): a track starting, then the next with artwork, a pause and carrying on, told to stop for something newer (paused, and left so) and started again from Lyrion, a station, and stopping
+# and tells the interface what Lyrion says, as Lyrion says it (each line URL-encoded, the track's details after "playlist index"): a track starting, then the next with artwork, a pause and carrying on, told to stop for something newer (paused, and left so) and started again from Lyrion, a station, one with only its name for a title, a podcast (an episode from the start, its length only the player's, once known), and stopping
 M=02:0e:8e:24:cd:0a
-st() { # mode time [track fields...]
-	local l="02%3A0e%3A8e%3A24%3Acd%3A0a status - 1 tags%3AadlcKNx subscribe%3A0 player_name%3AKitchen player_connected%3A1 power%3A1 mode%3A$1 time%3A$2"
+st() { # mode time [track fields...]; PD: the player's own duration
+	local l="02%3A0e%3A8e%3A24%3Acd%3A0a status - 1 tags%3AadlcKNx subscribe%3A0 player_name%3AKitchen player_connected%3A1 power%3A1 mode%3A$1 time%3A$2${PD:+ duration%3A$PD}"
 	shift 2
 	[ $# -gt 0 ] && l+=" playlist%20index%3A0 $*"
 	echo "$l"
@@ -66,6 +66,9 @@ st() { # mode time [track fields...]
 	st pause 20 "id%3A5 title%3AIntentions artist%3AHudson%20Mohawke album%3ACry%20Sugar duration%3A201.5 coverid%3Aab12cd34 remote%3A0"
 	st play 20 "id%3A5 title%3AIntentions artist%3AHudson%20Mohawke album%3ACry%20Sugar duration%3A201.5 coverid%3Aab12cd34 remote%3A0"
 	st play 3 "id%3A-9 title%3AThe%20Gloaming artist%3ARadiohead remote%3A1 remote_title%3ABBC%20Radio%206%20Music artwork_url%3Ahttp%3A%2F%2Fexample.org%2Flogo.png"
+	st play 3 "id%3A-9 title%3AVirgin%20Radio%20UK artist%3A remote%3A1 remote_title%3AVirgin%20Radio%20UK%20(Top%2040)"
+	st play 0 "id%3A-7 title%3AFather%20Christmas artist%3ARevisionist%20History duration%3A0 remote%3A1 remote_title%3AFather%20Christmas%20(1h%2C%205m) type%3ARadio"
+	PD=2510.135 st play 30.5 "id%3A-7 title%3AFather%20Christmas artist%3ARevisionist%20History duration%3A0 remote%3A1 remote_title%3AFather%20Christmas%20(37m) type%3ARadio"
 	st stop 0
 } | "$P/squeezelite-nowplaying" --replay "$M" > np.txt
 cat > np-expected.txt <<'END'
@@ -100,6 +103,20 @@ core asar Radiohead
 core asal
 sprt time 3.000 0.000
 ssnc PICT http://example.org/logo.png
+sprt name Virgin Radio UK (Top 40)
+core minm Virgin Radio UK
+core asar
+sprt time 3.000 0.000
+ssnc PICT
+ssnc aend
+sprt srce squeezelite
+sprt name
+core minm Father Christmas
+core asar Revisionist History
+core asal
+sprt time 0.000 0.000
+ssnc PICT
+sprt time 30.500 2510.135
 ssnc aend
 END
 diff np-expected.txt np.txt || { echo "squeezelite-nowplaying didn't say what it should"; exit 1; }
