@@ -1,4 +1,4 @@
-summary=Your own music library, for SqueezePlay and Squeezebox players.
+summary=Your own music library, for Squeezelite and Squeezebox players.
 version=9.1.1
 author=Logitech and the Lyrion community
 licence=GPL-2.0
@@ -6,7 +6,7 @@ source=https://github.com/LMS-Community/slimserver
 changes=https://github.com/LMS-Community/slimserver/compare/{old}...{new}
 community=https://forums.lyrion.org/
 
-Lyrion Music Server, which used to be Logitech Media Server, keeps your music library and plays it to Squeezebox players around the house, including SqueezePlay on this OpenFrame, which finds it by itself.
+Lyrion Music Server, which used to be Logitech Media Server, keeps your music library and plays it to Squeezebox players around the house. Squeezelite, from the Services section of the Shop, makes this OpenFrame one of them, and finds Lyrion by itself.
 
 It runs in the background, whatever is on the screen. Your music can be on a USB drive plugged into the OpenFrame, or on a computer or NAS on your network, which you can add in Settings, under Services. Lyrion only reads your music, and never changes it.
 

@@ -8,4 +8,4 @@ Radio keeps one list of the stations you choose, and plays each with a tap. Go b
 
 Tap Add to choose stations. If you have an HDHomeRun tuner on your network, the OpenFrame finds it by itself and lists its radio stations, so you can listen to Freeview radio straight from the tuner. Search finds stations from around the world in Radio Browser's free directory, and By address takes a stream's web address. Touch and hold a station to move it, rename it or remove it, or to have it play as soon as Radio opens. With Radio set to open at startup as well, the OpenFrame starts up playing it.
 
-The OpenFrame plays one thing at a time, whatever started last. If AirPlay or Squeezelite starts playing, or an alarm rings, the radio stops. A station from the tuner uses it only while it plays.
+The OpenFrame plays one thing at a time, whatever started last. If AirPlay or Squeezelite starts playing, or an alarm rings, the Radio stops. A station from the tuner uses it only while it plays.

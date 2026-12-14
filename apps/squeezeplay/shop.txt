@@ -4,7 +4,7 @@ licence=BSD-3-Clause, GPL-3.0-or-later
 source=https://github.com/ralph-irving/jivelite
 community=https://forums.lyrion.org/
 
-SqueezePlay makes your OpenFrame a Squeezebox again. Its touch controls play music from Lyrion Music Server, on this OpenFrame or on any other player in the house.
+SqueezePlay gives your OpenFrame a Squeezebox's touch controls again. Use them to play music from Lyrion Music Server on any player in the house.
 
 It needs Lyrion running on a computer of some type on your network, but you can run it right here on your OpenFrame. Look for Lyrion Music Server in the Services section of the Shop.
 
