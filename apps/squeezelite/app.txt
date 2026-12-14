@@ -1,0 +1,22 @@
+# Squeezelite, a Squeezebox player for Lyrion Music Server, as a service: it runs in the background, whatever's on the screen, so Lyrion, or any app or phone that controls it, can play music here. SqueezePlay, on the screen, is one way to control it, but it needn't be there.
+name=Squeezelite
+exec=/usr/lib/ofapp-squeezelite/squeezelite-service
+icon=boom-box
+color=2a8c82
+kind=service
+memory=64
+allow=network sound
+# its name in Lyrion, the OpenFrame's own until it's given one, here or in Lyrion: one name, which squeezelite keeps in its folder (player-name) and Lyrion can change, so Settings shows and sets that file, not services.txt
+option.name=Name in Lyrion
+option.name.type=name
+option.name.live=player-name
+option.name.note=Lyrion can rename it too. Leave it empty for the OpenFrame's name.
+# the Lyrion server to play from, by address, for one Squeezelite can't find by itself (on another network, say)
+option.server=Lyrion server
+option.server.type=text
+option.server.empty=Found on the network
+option.server.note=Its address, such as 192.168.1.20. Leave it empty to find Lyrion on the network.
+# anything else of Squeezelite's own, for those who know it: added after ours, so a setting here wins
+option.args=Extra settings
+option.args.type=text
+option.args.note=Squeezelite's own options, such as -r 96000. They come after ours, so they win.

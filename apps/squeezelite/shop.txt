@@ -1,0 +1,16 @@
+summary=Play music from Lyrion Music Server.
+version=2.0.0.1613
+author=Adrian Smith, Ralph Irving and contributors
+licence=GPL-3.0-or-later
+source=https://github.com/ralph-irving/squeezelite
+community=https://forums.lyrion.org/
+
+Squeezelite makes the OpenFrame a Squeezebox player. Lyrion Music Server sends it music, on the OpenFrame's own speaker or its USB DAC, in step with other Squeezebox players around the house if you like.
+
+It needs Lyrion running on a computer on your network, or right here on the OpenFrame. Look for Lyrion Music Server in the Services section of the Shop.
+
+It runs in the background, whatever is on the screen. Control it from Lyrion's web page, a phone app, or SqueezePlay from the Shop, here or on another OpenFrame. Switch it off in Settings, Services to use the OpenFrame only as a controller.
+
+It appears under the OpenFrame's name, or a name of its own, set from the cog beside it in Settings, Services. Lyrion is found on the network by itself, or you can give its address there. Extra settings takes Squeezelite's own options, for anyone who wants to tune it further.
+
+The OpenFrame's own mixer sets the maximum volume Squeezelite can output. If you use a USB DAC in direct mode and want the music exactly as it is, set the player's volume to stay at 100% in Lyrion's player settings, under Audio.

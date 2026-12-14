@@ -1,0 +1,101 @@
+#!/bin/bash
+# Squeezelite as an OpenFrame service: a Squeezebox player for Lyrion Music Server, playing through ALSA's default, which is wherever Settings, Audio sends the sound (the OpenFrame's speaker or a USB DAC).
+#
+# What it's started with comes from the service's settings in Settings, Services, which the helper gives it as SPRITE_OPTION_SERVER and SPRITE_OPTION_ARGS (and starts the service again when one changes), and its name:
+#   - its name in Lyrion, kept in $HOME/player-name (-N), which squeezelite rewrites when Lyrion renames the player, and the helper writes when it's renamed in Settings (the manifest's option.name.live=), so it's one name, whichever changed it last, and squeezelite tells Lyrion it as it starts. Without one, the OpenFrame's name, as written in Settings, under About (/etc/machine-info, from openframe-scripts, or /etc/hostname for a name that's a hostname already), which it follows until the player's renamed.
+#   - the Lyrion server (-s), or none to find it on the network
+#   - extra settings, squeezelite's own options, separated by spaces (no quotes or other shell syntax), after ours, so each wins over ours. One naming the player (-n or -N) takes the place of ours.
+# Ours share the sound for SqueezePlay's visualisers (-v), and let go of the sound card 5 seconds after the music stops (-C 5), for anything else that wants it, Shairport Sync, say.
+#
+# squeezelite is started again here when it ends, rather than the service ending and the helper starting it again (which it allows only five times in ten minutes): it gives up as it starts if it can't open the sound, as when a DAC in direct mode is playing something else, and that's to be expected. It's tried again 3 seconds later, and for one that keeps ending at once (extra settings it doesn't take, say), longer each time, up to a minute. It's started again too, the new way, when the OpenFrame's name or where its sound goes changes (/etc/asound.conf, from of-audio): squeezelite looks at the sound card's rates only as it starts.
+#
+#   squeezelite-service            the service
+#   squeezelite-service --args     only print what squeezelite would be started with, one argument a line (test.sh)
+D=/usr/lib/ofapp-squeezelite
+ASOUND=/etc/asound.conf
+INFO=${OF_MACHINE_INFO:-/etc/machine-info}
+# (the file, not the hostname command: the service has a hostname of its own, ProtectHostname's, as it was when the service started)
+HOSTFILE=${OF_HOSTNAME:-/etc/hostname}
+NAMEFILE="$HOME/player-name"
+# the OpenFrame's name, as last written to $NAMEFILE: while they're the same, Lyrion hasn't changed it
+OURS="$HOME/player-name.ours"
+
+# The OpenFrame's name, as Settings shows it under About: OpenFrame for one never named
+own_name() {
+	local name
+	name=$(sed -n 's/^PRETTY_HOSTNAME=//p' "$INFO" 2>/dev/null | sed 's/^"\(.*\)"$/\1/; s/\\\(.\)/\1/g')
+	# A name that's a hostname already (kitchen) is kept only as the hostname (name-settings writes no PRETTY_HOSTNAME for it)
+	if [ -z "$name" ]; then
+		name=$(head -n 1 "$HOSTFILE" 2>/dev/null)
+		[ "$name" = openframe ] && name=""
+	fi
+	printf '%s' "${name:-OpenFrame}"
+}
+
+# What squeezelite's started with depends on, to see it change (cksum of the files, not of a redirect: a missing file's error would be logged at every look)
+sources() { cksum "$ASOUND" "$INFO" "$HOSTFILE" 2>/dev/null; }
+
+# squeezelite's arguments, into A
+make_args() {
+	local extra=() a ours=yes
+	read -ra extra <<< "${SPRITE_OPTION_ARGS:-}"
+	for a in "${extra[@]}"; do
+		case "$a" in -n*|-N*) ours=no ;; esac # (squeezelite refuses both)
+	done
+	A=(-v -C 5)
+	if [ "$ours" = yes ]; then
+		if [ ! -e "$NAMEFILE" ] || cmp -s "$NAMEFILE" "$OURS"; then
+			own_name > "$NAMEFILE.new" && mv -f "$NAMEFILE.new" "$NAMEFILE" && cp -f "$NAMEFILE" "$OURS"
+		fi
+		A+=(-N "$NAMEFILE")
+	fi
+	[ -n "${SPRITE_OPTION_SERVER:-}" ] && A+=(-s "$SPRITE_OPTION_SERVER")
+	A+=("${extra[@]}")
+}
+
+if [ "$1" = --args ]; then
+	make_args
+	printf '%s\n' "${A[@]}"
+	exit 0
+fi
+
+sl="" nap=""
+trap 'kill $sl $nap 2>/dev/null; wait $sl 2>/dev/null; exit 0' TERM INT
+delay=3
+while :; do
+	seen=$(sources)
+	make_args
+	started=$SECONDS
+	"$D/squeezelite" "${A[@]}" &
+	sl=$!
+	changed=no
+	while :; do
+		# Waiting for squeezelite to end or 5 s to pass, whichever comes first (a wait, too, so a stop is taken at once)
+		sleep 5 & nap=$!
+		ended=""
+		wait -n -p ended "$sl" "$nap"
+		status=$?
+		if [ "$ended" = "$sl" ]; then
+			kill "$nap" 2>/dev/null
+			wait "$nap" 2>/dev/null
+			nap=""
+			break
+		fi
+		nap=""
+		[ "$(sources)" = "$seen" ] && continue
+		echo "The OpenFrame's name or where its sound goes has changed: starting squeezelite again"
+		changed=yes
+		kill "$sl" 2>/dev/null
+		wait "$sl" 2>/dev/null
+		break
+	done
+	sl=""
+	[ "$changed" = yes ] && { delay=3; continue; }
+	# One that ran a while is tried again soon; one that keeps ending at once, less and less often
+	if [ $((SECONDS - started)) -ge 60 ]; then delay=3; fi
+	echo "squeezelite ended (status $status) after $((SECONDS - started)) s: starting it again in $delay s"
+	sleep "$delay" & nap=$!
+	wait "$nap"
+	nap=""
+	delay=$((delay * 2 > 60 ? 60 : delay * 2))
+done
