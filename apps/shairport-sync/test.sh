@@ -18,9 +18,13 @@ grep -qF 'name = "kitchen"' "$HOME/shairport-sync.conf" || { echo "hostname not 
 echo openframe > "$HOME/hostname"
 OF_MACHINE_INFO="$HOME/machine-info" OF_HOSTNAME="$HOME/hostname" "$P/shairport-sync-service" --config
 grep -qF 'name = "OpenFrame"' "$HOME/shairport-sync.conf" || { echo "an unnamed OpenFrame isn't OpenFrame:"; cat "$HOME/shairport-sync.conf"; exit 1; }
-# a name of its own, from its settings, before either
+# the OpenFrame's name for music, from openframe-scripts, whatever the OpenFrame's called
+echo OpenFrame-C3F3 > "$HOME/player-name"
+OF_PLAYER_NAME="$HOME/player-name" OF_MACHINE_INFO="$HOME/machine-info" OF_HOSTNAME="$HOME/hostname" "$P/shairport-sync-service" --config
+grep -qF 'name = "OpenFrame-C3F3"' "$HOME/shairport-sync.conf" || { echo "the name for music not used:"; cat "$HOME/shairport-sync.conf"; exit 1; }
+# without it (older openframe-scripts), the OpenFrame's name always, even with a name of its own given the old way (everything that plays music here goes by one name)
 SPRITE_OPTION_NAME='Kitchen "AirPlay"' OF_MACHINE_INFO="$HOME/machine-info" OF_HOSTNAME="$HOME/hostname" "$P/shairport-sync-service" --config
-grep -qF 'name = "Kitchen \"AirPlay\""' "$HOME/shairport-sync.conf" || { echo "its own name not used:"; cat "$HOME/shairport-sync.conf"; exit 1; }
+grep -qF 'name = "OpenFrame"' "$HOME/shairport-sync.conf" || { echo "a name of its own used:"; cat "$HOME/shairport-sync.conf"; exit 1; }
 # (back to the awkward name, for shairport-sync to read)
 printf '%s\n' 'PRETTY_HOSTNAME="Andy\"s \\ \${den} %h Kitchen"' > "$HOME/machine-info"
 OF_MACHINE_INFO="$HOME/machine-info" "$P/shairport-sync-service" --config

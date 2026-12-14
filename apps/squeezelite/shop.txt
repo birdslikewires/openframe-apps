@@ -13,6 +13,6 @@ It runs in the background, whatever is on the screen. Control it from Lyrion's w
 
 While it plays, a note shows in the status bar. Tap it to see what's playing, with the artwork. The same screen shows in place of the screensaver. The OpenFrame plays one thing at a time, whatever started last. If AirPlay or the Radio starts, Squeezelite pauses, ready to carry on from Lyrion whenever you like. While an alarm rings, Squeezelite carries on silently, and you hear it again afterwards. With Direct to DAC on, an alarm may stop it instead.
 
-It appears in Lyrion under the OpenFrame's name. Rename it in Lyrion or from the cog beside it in Settings, Services, and the new name is used in both. Lyrion is found on the network by itself, or you can give its address there. Extra settings takes Squeezelite's own options, for anyone who wants to tune it further.
+It appears in Lyrion under the OpenFrame's name for services, as AirPlay does. Change that name in Settings, Services, or rename the player in Lyrion, and the new name is used everywhere. Lyrion is found on the network by itself, or you can give its address there. Extra settings takes Squeezelite's own options, for anyone who wants to tune it further.
 
 The OpenFrame's own mixer sets the maximum volume Squeezelite can output. If you use a USB DAC in direct mode and want the music exactly as it is, set the player's volume to stay at 100% in Lyrion's player settings, under Audio.

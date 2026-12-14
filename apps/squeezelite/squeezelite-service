@@ -2,7 +2,7 @@
 # Squeezelite as an OpenFrame service: a Squeezebox player for Lyrion Music Server, playing through ALSA's default, which is wherever Settings, Audio sends the sound (the OpenFrame's speaker or a USB DAC).
 #
 # What it's started with comes from the service's settings in Settings, Services, which the helper gives it as SPRITE_OPTION_SERVER and SPRITE_OPTION_ARGS (and starts the service again when one changes), and its name:
-#   - its name in Lyrion, kept in $HOME/player-name (-N), which squeezelite rewrites when Lyrion renames the player, and the helper writes when it's renamed in Settings (the manifest's option.name.live=), so it's one name, whichever changed it last, and squeezelite tells Lyrion it as it starts. Without one, the OpenFrame's name, as written in Settings, under About (/etc/machine-info, from openframe-scripts, or /etc/hostname for a name that's a hostname already), which it follows until the player's renamed.
+#   - its name in Lyrion: the OpenFrame's name for music (/etc/openframe/player-name, from openframe-scripts, set in Settings, Services), as everything that plays music here goes by one name, apart from the OpenFrame's own (before openframe-scripts had it, the OpenFrame's name as written in Settings, under About: /etc/machine-info, or /etc/hostname for a name that's a hostname already). It's kept in $HOME/player-name (-N), which squeezelite rewrites when Lyrion renames the player: that's seen here, and the name for music set to match, by putting the name in $HOME/rename for the helper (the manifest's allow=name; sprite-service-name@.path). Then the name for music changes, and squeezelite starts again with it.
 #   - the Lyrion server (-s), or none to find it on the network
 #   - extra settings, squeezelite's own options, separated by spaces (no quotes or other shell syntax), after ours, so each wins over ours. One naming the player (-n or -N) takes the place of ours.
 # Ours share the sound for SqueezePlay's visualisers (-v), and let go of the sound card 5 seconds after the music stops (-C 5), for anything else that wants it, Shairport Sync, say.
@@ -17,15 +17,18 @@
 D=/usr/lib/ofapp-squeezelite
 ASOUND=/etc/asound.conf
 INFO=${OF_MACHINE_INFO:-/etc/machine-info}
+PLAYER=${OF_PLAYER_NAME:-/etc/openframe/player-name}
 # (the file, not the hostname command: the service has a hostname of its own, ProtectHostname's, as it was when the service started)
 HOSTFILE=${OF_HOSTNAME:-/etc/hostname}
 NAMEFILE="$HOME/player-name"
 # the OpenFrame's name, as last written to $NAMEFILE: while they're the same, Lyrion hasn't changed it
 OURS="$HOME/player-name.ours"
 
-# The OpenFrame's name, as Settings shows it under About: OpenFrame for one never named
+# The OpenFrame's name for music (or, before openframe-scripts had one, its name as Settings shows it under About: OpenFrame for one never named)
 own_name() {
 	local name
+	name=$(head -n 1 "$PLAYER" 2>/dev/null)
+	[ -n "$name" ] && { printf '%s' "$name"; return; }
 	name=$(sed -n 's/^PRETTY_HOSTNAME=//p' "$INFO" 2>/dev/null | sed 's/^"\(.*\)"$/\1/; s/\\\(.\)/\1/g')
 	# A name that's a hostname already (kitchen) is kept only as the hostname (name-settings writes no PRETTY_HOSTNAME for it)
 	if [ -z "$name" ]; then
@@ -36,7 +39,31 @@ own_name() {
 }
 
 # What squeezelite's started with depends on, to see it change (cksum of the files, not of a redirect: a missing file's error would be logged at every look)
-sources() { cksum "$ASOUND" "$INFO" "$HOSTFILE" 2>/dev/null; }
+sources() { cksum "$ASOUND" "$PLAYER" "$INFO" "$HOSTFILE" 2>/dev/null; }
+
+# Renamed in Lyrion: squeezelite has written another name to $NAMEFILE than we last did. Then the OpenFrame's name for music is asked to match (the helper takes $HOME/rename; the name as the helper takes it, printable, up to 64 characters), once, and the name in Lyrion kept while it's waited for. It's taken as ours once the name for music is it (0 while waiting, 1 when there's nothing to do). If it isn't within two minutes (refused, or a Sprite too old to take it), the name for music stands, and Lyrion's put back to it as squeezelite starts again (2).
+ASKED="$HOME/rename.asked"
+lyrion_renamed() {
+	local want
+	[ -s "$NAMEFILE" ] && [ -e "$OURS" ] && ! cmp -s "$NAMEFILE" "$OURS" || return 1
+	want=$(head -n 1 "$NAMEFILE")
+	want=$(LC_ALL=C.UTF-8; w=${want//[[:cntrl:]]/}; w=${w#"${w%%[![:space:]]*}"}; w=${w%"${w##*[![:space:]]}"}; printf '%s' "${w:0:64}")
+	if [ -n "$want" ] && [ "$(own_name)" = "$want" ]; then
+		cp -f "$NAMEFILE" "$OURS"; rm -f "$ASKED"
+		return 1
+	fi
+	if [ -n "$want" ] && [ -e "$ASKED" ] && [ "$(cat "$ASKED")" = "$want" ]; then
+		(( $(date +%s) - $(stat -c %Y "$ASKED") < 120 )) && return 0
+		echo "The name for music wasn't set to $want, so Lyrion's given $(own_name) again" >&2
+	elif [ -n "$want" ]; then
+		echo "Renamed in Lyrion: $want, so the OpenFrame's name for music is asked to match" >&2
+		printf '%s\n' "$want" > "$HOME/rename.new" && mv -f "$HOME/rename.new" "$HOME/rename" && printf '%s' "$want" > "$ASKED"
+		return 0
+	fi
+	rm -f "$HOME/rename" "$ASKED"
+	own_name > "$NAMEFILE.new" && mv -f "$NAMEFILE.new" "$NAMEFILE" && cp -f "$NAMEFILE" "$OURS"
+	return 2
+}
 
 # squeezelite's arguments, into A
 make_args() {
@@ -47,7 +74,8 @@ make_args() {
 	done
 	A=(-v -C 5)
 	if [ "$ours" = yes ]; then
-		if [ ! -e "$NAMEFILE" ] || cmp -s "$NAMEFILE" "$OURS"; then
+		# (a rename in Lyrion not yet passed on, as squeezelite ended before we saw it, is passed on now, and the name kept until the OpenFrame has it; otherwise the OpenFrame's)
+		if ! lyrion_renamed; then
 			own_name > "$NAMEFILE.new" && mv -f "$NAMEFILE.new" "$NAMEFILE" && cp -f "$NAMEFILE" "$OURS"
 		fi
 		A+=(-N "$NAMEFILE")
@@ -100,7 +128,8 @@ while :; do
 		fi
 		nap=""
 		np_running || { echo "squeezelite-nowplaying ended: starting it again"; np_start; }
-		[ "$(sources)" = "$seen" ] && continue
+		lyrion_renamed; renamed=$?
+		[ "$(sources)" = "$seen" ] && [ $renamed -ne 2 ] && continue
 		echo "The OpenFrame's name or where its sound goes has changed: starting squeezelite again"
 		changed=yes
 		kill "$sl" 2>/dev/null

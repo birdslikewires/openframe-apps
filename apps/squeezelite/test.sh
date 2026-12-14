@@ -6,7 +6,7 @@ V=$(sed 's/\.\([0-9]*\)$/-\1/' <<< "${VERSION%%-*}")
 grep -q "^Squeezelite $V, " usage.txt || { echo "squeezelite isn't $V:"; head -2 usage.txt; exit 1; }
 for o in LINKALL RESAMPLE DSD OPUS VISEXPORT; do grep -q "^Build options:.* $o\b" usage.txt || { echo "squeezelite isn't built with $o"; exit 1; }; done
 
-export HOME=$(mktemp -d) OF_MACHINE_INFO=$(mktemp) OF_HOSTNAME=$(mktemp)
+export HOME=$(mktemp -d) OF_MACHINE_INFO=$(mktemp) OF_HOSTNAME=$(mktemp) OF_PLAYER_NAME=$HOME/no-player-name
 args() { "$P/squeezelite-service" --args | paste -sd' '; }
 expect() { # what it's started with, and the name in its file (or - for none)
 	local got; got=$(args)
@@ -23,15 +23,35 @@ expect "-v -C 5 -N $HOME/player-name" 'Sam"s \ ${den} Kitchen'
 # a name that's a hostname already
 : > "$OF_MACHINE_INFO"; echo kitchen > "$OF_HOSTNAME"
 expect "-v -C 5 -N $HOME/player-name" kitchen
-# renamed in Lyrion (squeezelite writes the file, without a newline), or in Settings (the helper writes it): kept, whatever the OpenFrame's called
+# the OpenFrame's name for music, from openframe-scripts, whatever the OpenFrame's called
+export OF_PLAYER_NAME=$(mktemp); echo OpenFrame-C3F3 > "$OF_PLAYER_NAME"
+expect "-v -C 5 -N $HOME/player-name" OpenFrame-C3F3
+# renamed in Lyrion (squeezelite writes the file, without a newline): kept, and the name for music asked to match, once
 printf 'Den' > "$HOME/player-name"
-echo study > "$OF_HOSTNAME"
 expect "-v -C 5 -N $HOME/player-name" Den
-# and taken away in Settings (the helper removes the file): the OpenFrame's again, followed
-rm "$HOME/player-name"
-expect "-v -C 5 -N $HOME/player-name" study
-echo den > "$OF_HOSTNAME"
-expect "-v -C 5 -N $HOME/player-name" den
+[ "$(cat "$HOME/rename")" = Den ] || { echo "the name for music wasn't asked to be Den"; exit 1; }
+rm "$HOME/rename"
+# the helper sets it: the player follows, with no second request
+echo Den > "$OF_PLAYER_NAME"
+expect "-v -C 5 -N $HOME/player-name" Den
+[ ! -e "$HOME/rename" ] || { echo "asked to rename again"; exit 1; }
+# renamed in Lyrion to a name that isn't taken: kept in Lyrion while it's waited for, asked once, then the name for music again
+printf '  Far\tAway  ' > "$HOME/player-name"
+expect "-v -C 5 -N $HOME/player-name" $'  Far\tAway  '
+[ "$(cat "$HOME/rename")" = FarAway ] || { echo "not asked for FarAway: $(cat "$HOME/rename")"; exit 1; }
+rm "$HOME/rename"
+expect "-v -C 5 -N $HOME/player-name" $'  Far\tAway  '
+[ ! -e "$HOME/rename" ] || { echo "asked for FarAway twice"; exit 1; }
+touch -d '-3 min' "$HOME/rename.asked"
+expect "-v -C 5 -N $HOME/player-name" Den
+[ ! -e "$HOME/rename" ] && [ ! -e "$HOME/rename.asked" ] || { echo "the request left behind"; exit 1; }
+# and the OpenFrame renamed: the player keeps its name for music
+echo bench-3 > "$OF_HOSTNAME"
+expect "-v -C 5 -N $HOME/player-name" Den
+# set in Settings, Services: the player follows
+echo Study > "$OF_PLAYER_NAME"
+expect "-v -C 5 -N $HOME/player-name" Study
+export OF_PLAYER_NAME=$HOME/no-player-name
 echo study > "$OF_HOSTNAME"
 # the server, and extra settings after ours, split at spaces only (no globbing, no quotes)
 SPRITE_OPTION_SERVER=192.168.1.91 SPRITE_OPTION_ARGS='-e dsd  -u hLE -C 1 *' expect "-v -C 5 -N $HOME/player-name -s 192.168.1.91 -e dsd -u hLE -C 1 *" study

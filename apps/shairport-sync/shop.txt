@@ -12,4 +12,4 @@ Several speakers can play together in time, so the OpenFrame can join HomePods, 
 
 The OpenFrame plays one thing at a time, whatever started last. If the Radio or Squeezelite starts playing, AirPlay stops, and the OpenFrame drops off your device's list of speakers for a moment. While an alarm rings, AirPlay carries on silently, and you hear it again afterwards. With Direct to DAC on, an alarm may stop it instead.
 
-It appears under the OpenFrame's name, or a name of its own, set from the cog beside it in Settings, Services. It runs in the background, whatever is on the screen.
+It appears under the OpenFrame's name for services, which you can change in Settings, Services. It runs in the background, whatever is on the screen.
