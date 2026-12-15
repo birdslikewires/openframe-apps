@@ -90,6 +90,8 @@ make_args() {
 	NP=()
 	[ -n "$m" ] && NP+=(-m "$m")
 	[ -n "$s" ] && NP+=(-s "$s")
+	# (and the name file, ours, so a rename in Lyrion is seen at once, playing or not)
+	[ "$ours" = yes ] && NP+=(-N "$NAMEFILE")
 }
 
 if [ "$1" = --args ] || [ "$1" = --np-args ]; then
@@ -106,7 +108,7 @@ np_start() { "$D/squeezelite-nowplaying" "${NP[@]}" & np=$!; }
 np_stop() { np_running && { kill "$np" 2>/dev/null; wait "$np" 2>/dev/null; }; np=""; }
 delay=3
 while :; do
-	seen=$(sources)
+	seen=$(sources) seen_sound=$(cksum "$ASOUND" 2>/dev/null)
 	make_args
 	np_stop
 	np_start
@@ -130,6 +132,12 @@ while :; do
 		np_running || { echo "squeezelite-nowplaying ended: starting it again"; np_start; }
 		lyrion_renamed; renamed=$?
 		[ "$(sources)" = "$seen" ] && [ $renamed -ne 2 ] && continue
+		# The name for services now what Lyrion calls the player already (renamed there, and passed on), and nothing else changed: not started again, which would stop the music. (squeezelite has the name once Lyrion sends it, as the player stops.)
+		if [ $renamed -ne 2 ] && [ "$(cksum "$ASOUND" 2>/dev/null)" = "$seen_sound" ] && [ -s "$NAMEFILE" ] && [ "$(own_name)" = "$(head -n 1 "$NAMEFILE")" ]; then
+			seen=$(sources)
+			cp -f "$NAMEFILE" "$OURS"
+			continue
+		fi
 		echo "The OpenFrame's name or where its sound goes has changed: starting squeezelite again"
 		changed=yes
 		kill "$sl" 2>/dev/null

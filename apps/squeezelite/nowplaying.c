@@ -22,7 +22,14 @@
 // leave it so, the newest winning), and anew (it doesn't know what we're playing, having started
 // again: we say it all again).
 //
-//   squeezelite-nowplaying [-m MAC] [-s SERVER]   as the service runs it: squeezelite's -m and -s, if it has them
+// Renamed in Lyrion: the status says so at once (player_name), playing or not, where squeezelite
+// hears it only once the player's stopped (Lyrion sends a player its name only then). With -N,
+// squeezelite's name file, a new name is written there as squeezelite would write it, for
+// squeezelite-service to pass on, so the OpenFrame's name for services follows at once. Only a
+// change seen on one connection: the first status, before squeezelite has told Lyrion its name
+// as it starts, may give the name it had.
+//
+//   squeezelite-nowplaying [-m MAC] [-s SERVER] [-N FILE]   as the service runs it: squeezelite's -m and -s, if it has them, and its name file
 //   squeezelite-nowplaying --replay MAC           read status lines (as Lyrion sends them) from stdin, and print what we'd send (test.sh)
 #define _GNU_SOURCE
 #include <arpa/inet.h>
@@ -57,7 +64,8 @@
 
 static int udp = -1, cli = -1;
 static struct sockaddr_in np_to = { .sin_family = AF_INET };
-static char mac[18], opt_server[256];
+static char mac[18], opt_server[256], name_file[512];
+static char seen_name[260]; // player_name, as this connection's statuses last said it ("" before the first)
 static struct in_addr server;
 static int http_port, cli_port;
 static bool replay; // --replay: print, don't send
@@ -298,6 +306,24 @@ static bool episode_title(const char *remote_title, const char *title) {
 	return unit && p[0] == ')' && !p[1]; // (a digit, then h or m: not a station's "(2)")
 }
 
+// Our player's name from a status: a change on this connection is a rename in Lyrion, written to squeezelite's name file (as it writes it, with no newline; a whole new file put in place)
+static void name_seen(const char *name) {
+	if (!name[0] || strlen(name) >= sizeof seen_name) return;
+	bool first = !seen_name[0];
+	if (!first && !strcmp(name, seen_name)) return;
+	snprintf(seen_name, sizeof seen_name, "%s", name);
+	if (first) return;
+	if (replay) { printf("name %s\n", name); return; }
+	if (!name_file[0]) return;
+	char tmp[530];
+	snprintf(tmp, sizeof tmp, "%s.np", name_file);
+	FILE *f = fopen(tmp, "w");
+	if (!f) return;
+	bool ok = fputs(name, f) >= 0;
+	if (fclose(f) != 0 || !ok || rename(tmp, name_file) != 0) { unlink(tmp); return; }
+	fprintf(stderr, "Renamed in Lyrion: %s\n", name);
+}
+
 // A line from Lyrion: our player's status (the rest, our own commands said back, aren't)
 static void cli_line(char *line) {
 	char *save = NULL, *tok = strtok_r(line, " ", &save);
@@ -308,6 +334,7 @@ static void cli_line(char *line) {
 	if (!tok || strcmp(tok, "status")) return;
 	struct status st = { .mode = "stop" };
 	bool track = false, connected = true, any = false;
+	char name[260] = "";
 	double length = 0; // (the player's own idea of the track's length: a podcast's, where the track's says 0)
 	while ((tok = strtok_r(NULL, " ", &save))) {
 		url_decode(tok);
@@ -319,6 +346,7 @@ static void cli_line(char *line) {
 			if (!strcmp(tok, "mode")) snprintf(st.mode, sizeof st.mode, "%s", v);
 			else if (!strcmp(tok, "time")) st.time = atof(v);
 			else if (!strcmp(tok, "player_connected")) connected = !!atoi(v);
+			else if (!strcmp(tok, "player_name")) snprintf(name, sizeof name, "%s", v);
 			else if (!strcmp(tok, "duration")) length = atof(v);
 			continue;
 		}
@@ -332,6 +360,7 @@ static void cli_line(char *line) {
 		else if (!strcmp(tok, "coverid") && !st.art[0]) { snprintf(st.art, sizeof st.art, "%s", v); st.coverid = true; }
 		else if (!strcmp(tok, "artwork_url") && v[0]) { snprintf(st.art, sizeof st.art, "%s", v); st.coverid = false; }
 	}
+	name_seen(name);
 	if (!connected || !any) snprintf(st.mode, sizeof st.mode, "stop");
 	if (st.duration <= 0 && length > 0) st.duration = length; // (a podcast: a stream with a length, so not live, and its times shown)
 	// a stream's remote_title is its station only while it's live. A podcast's is the episode's title again, with the feed's idea of its length, "Title (37m)", from the start: an episode
@@ -436,6 +465,7 @@ static void cli_close(const char *why) {
 	cli = -1;
 	session_end();
 	memset(&cur, 0, sizeof cur);
+	seen_name[0] = 0;
 	next_try = now() + RETRY_S;
 }
 
@@ -497,6 +527,7 @@ int main(int argc, char **argv) {
 	for (int i = 1; i + 1 < argc; i += 2) {
 		if (!strcmp(argv[i], "-m")) setenv("UTMAC", argv[i + 1], 1);
 		else if (!strcmp(argv[i], "-s")) snprintf(opt_server, sizeof opt_server, "%s", argv[i + 1]);
+		else if (!strcmp(argv[i], "-N")) snprintf(name_file, sizeof name_file, "%s", argv[i + 1]);
 	}
 	find_mac();
 	signal(SIGPIPE, SIG_IGN);
