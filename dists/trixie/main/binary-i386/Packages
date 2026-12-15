@@ -208,16 +208,16 @@ X-Sprite-Licence: MIT, LGPL-2.1+ and GPL-2
 X-Sprite-Name: Shairport Sync
 
 Package: ofapp-squeezelite
-Version: 2.0.0.1613-26.12.9
+Version: 2.0.0.1613-26.12.10
 Architecture: i386
 Maintainer: OpenFrame Project <noreply@openbeak.net>
-Installed-Size: 198
+Installed-Size: 203
 Depends: libasound2t64 (>= 1.0.16), libc6 (>= 2.38), libfaad2 (>= 2.7), libflac14 (>= 1.5.0), libmad0 (>= 0.15.1b-3), libmpg123-0t64 (>= 1.26.0), libopusfile0 (>= 0.5), libsoxr0 (>= 0.1.0), libssl3t64 (>= 3.0.0), libvorbisfile3 (>= 1.1.2)
-Filename: pool/trixie/ofapp-squeezelite_2.0.0.1613-26.12.9_i386.deb
-Size: 80676
-MD5sum: 3416151f186a449159b49dd66ac83cb1
-SHA1: dec98c7d9c5b047928b268919559c6d02d4f8a12
-SHA256: 21e02ca669d135780afca01640905c5d47e21271a29a01751e40b44c503083af
+Filename: pool/trixie/ofapp-squeezelite_2.0.0.1613-26.12.10_i386.deb
+Size: 81224
+MD5sum: 9aa855d860f6b80235b040e8f4cde374
+SHA1: 5ce0fdb8b9d0bd4c1152ab0ba6e6c75e34354f66
+SHA256: fc5c2b955c1e5972bcbc7e01dd2ebab545bbf93c3e4e72b15fb7b10bee5afaf0
 Section: misc
 Priority: optional
 Homepage: https://github.com/ralph-irving/squeezelite
