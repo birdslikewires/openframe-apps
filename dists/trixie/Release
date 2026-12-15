@@ -1,24 +1,24 @@
 Architectures: all i386
 Codename: trixie
 Components: main
-Date: Tue, 15 Dec 2026 01:39:05 +0000
+Date: Tue, 15 Dec 2026 02:00:15 +0000
 Description: OpenFrame Apps packages
 Label: OpenFrame Apps
 Origin: OpenFrame Apps
 Suite: trixie
 MD5Sum:
- 47ab9d7d2f496dab9e41c14bfab9818c             1494 Release
+ 60d93c7779e0680b46377f5d21bff628             1494 Release
  493bb9349e7b6374d8fc3241374f146a            21394 main/binary-i386/Packages
- fe2a4d12a6fcbc132ebab96d4f886778             7409 main/binary-i386/Packages.gz
+ 25bd72800cf80dd29a5216124aea519a             7409 main/binary-i386/Packages.gz
 SHA1:
- b748b0943126effb4e5bb98ae4f045c46a85dd0b             1494 Release
+ c502a46bb39998bccdce101ccadacd30de01973a             1494 Release
  7b137f317218cabeac4eac79ce306abcc8784c07            21394 main/binary-i386/Packages
- 74a15561d0d64e34d2c5e72e1c5e68c859486424             7409 main/binary-i386/Packages.gz
+ 44d57181fd0e0d057aa825f387537a0033a4c8f4             7409 main/binary-i386/Packages.gz
 SHA256:
- c09a9904496f6e1aabc3b168df35eac7fde687dfc4b099f3ebdb9f515a24dc87             1494 Release
+ b03c756e38acdcf0d4d30f3bfbca5eff97002f1eec3f44b0dc7d003b779c8363             1494 Release
  b8a0aef79aab35404bc7cfe4f17952e11fa5a0d2c28c389d1248a25fa97ae08a            21394 main/binary-i386/Packages
- a9ce9683248fb820660e856b8c0057bb2dbe50c9cfff24714ba524ee7ababc25             7409 main/binary-i386/Packages.gz
+ 2ae87ea3eeaada5b6302e4fd98e6a169d34812aca07f2b831588b805ed5fb889             7409 main/binary-i386/Packages.gz
 SHA512:
- c7efd2cc21c02efede33ac7df4bcb9e0dc3c4c5c6c5daf591d56e5db3d25ae31a17b580ecb1eeb3366bdde16d6e11df114bc8330506471039c5d4a65c35715e6             1494 Release
+ 6c931ba7b9c2fea674f703e65955166423a9483aa81b7fc88d5c53f132cc34c348b9cf7eba17ca81a4704b8db22895e7e514fc050cc8371c3c6db700e7b4c51d             1494 Release
  9231af60ceefc728c6f6a3b807b4063b22260b436b864d1567da38bfdd2b1e7cd3ca91fdd564391a011e7d8cb6a69629035e19a27ace6501ef93c2dbdaa79989            21394 main/binary-i386/Packages
- f6a0ddbce5f3e5c90dac912d0adda35964e8edbe28e978550c26c0ddd10b0e0010992d6f148685eec0d0d8f7f113f1781d5291c79b618b5f21919a70139e901d             7409 main/binary-i386/Packages.gz
+ 7231b0992467d0dc61a4933217459c8f305b445b3e1f2884ab8f3cce476e691cf28515a6deb2db7de1053834036c448d101938e720fdb50c97f4dc9db6e26293             7409 main/binary-i386/Packages.gz
