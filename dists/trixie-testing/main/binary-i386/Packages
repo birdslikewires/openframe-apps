@@ -57,16 +57,16 @@ X-Sprite-Licence: GPL-3.0-or-later
 X-Sprite-Name: Radio
 
 Package: ofapp-shairport-sync
-Version: 5.8.2-26.12.10
+Version: 5.8.2-26.12.11
 Architecture: i386
 Maintainer: OpenFrame Project <noreply@openbeak.net>
 Installed-Size: 1922
 Depends: libasound2t64 (>= 1.0.27), libavahi-client3 (>= 0.6.16), libavahi-common3 (>= 0.6.16), libc6 (>= 2.38), libconfig11 (>= 1.7.3), libgcc-s1 (>= 7), libgcrypt20 (>= 1.11.0), libplist-2.0-4 (>= 2.3.0), libpopt0 (>= 1.14), libsodium23 (>= 1.0.8), libsoxr0 (>= 0.1.0), libssl3t64 (>= 3.0.0), libuuid1 (>= 2.31.1), avahi-daemon, alsa-utils
-Filename: pool/trixie-testing/ofapp-shairport-sync_5.8.2-26.12.10_i386.deb
-Size: 662484
-MD5sum: 52a41c0607a9580f0ea5f80a6e293312
-SHA1: 09d600cacef62196ea2054f42f15336626bfad1c
-SHA256: 131c709c1dec907ba4521dcc2336655c60b413423539e924b4c579e1257b6af1
+Filename: pool/trixie-testing/ofapp-shairport-sync_5.8.2-26.12.11_i386.deb
+Size: 662300
+MD5sum: 40ac1d143dd2693700be83d47dcc8f09
+SHA1: 5b39a5b38f9a646128e30230f52eb184cee5ebd0
+SHA256: 4d87b1fbdc796d74cbdd8444d1363528381937b5afabe259bfafb5310bf3e3b8
 Section: misc
 Priority: optional
 Homepage: https://github.com/mikebrady/shairport-sync
@@ -77,7 +77,7 @@ Description: Play music from an iPhone, iPad or Mac.
  .
  The OpenFrame plays one thing at a time, whatever started last. If the Radio or Squeezelite starts playing, AirPlay stops, and the OpenFrame drops off your device's list of speakers for a moment. While an alarm rings, AirPlay carries on silently, and you hear it again afterwards. With Direct to DAC on, an alarm may stop it instead.
  .
- It appears under the OpenFrame's name, or a name of its own, set from the cog beside it in Settings, Services. It runs in the background, whatever is on the screen.
+ It appears under the OpenFrame's name for services, which you can change in Settings, Services. It runs in the background, whatever is on the screen.
 X-Sprite-Allow: network sound lowports
 X-Sprite-Author: Mike Brady and the Shairport Sync contributors
 X-Sprite-Color: 2f6f73

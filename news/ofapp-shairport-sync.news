@@ -1,3 +1,4 @@
+5.8.2-26.12.11	AirPlay and Lyrion show one name for the OpenFrame's music, set in Settings, Services, and renaming it in Lyrion changes it there too.
 5.8.2-26.12.9	The Radio, Squeezelite and AirPlay carry on silently while an alarm rings, and you hear them again afterwards.
 5.8.2-26.12.8	AirPlay stops when the Radio or Squeezelite starts playing, as the OpenFrame plays one thing at a time.
 5.6.3-26.12.4	AirPlay can use a name of its own, set from the cog beside Shairport Sync in Settings, Services. Left empty, it's the OpenFrame's name.
