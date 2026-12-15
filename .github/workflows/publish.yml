@@ -201,7 +201,8 @@ jobs:
         run: |
           t=$(date -u -d "$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" -q .created_at)" +%s)
           since=$(date -u -d "@$((t - 120))" +%Y-%m-%dT%H:%M:%SZ)
-          n=$(gh run list -R "${GITHUB_REPOSITORY}" --workflow promote.yml --event issue_comment --status cancelled -L 20 --json updatedAt -q "[.[] | select(.updatedAt >= \"${since}\")] | length")
+          # (cancelled ones picked out here, not with --status: GitHub's filtered list can leave a run out for a while, as it did one of openframe-linux's)
+          n=$(gh run list -R "${GITHUB_REPOSITORY}" --workflow promote.yml --event issue_comment -L 20 --json updatedAt,conclusion -q "[.[] | select(.conclusion == \"cancelled\" and .updatedAt >= \"${since}\")] | length")
           num=$(gh issue list -R "${GITHUB_REPOSITORY}" --label testing --state open --json number -q '.[0].number')
           if [ "${n:-0}" -gt 0 ] && [ -n "$num" ]; then
             gh issue comment "$num" -R "${GITHUB_REPOSITORY}" --body "A reply here was put aside by this build, as GitHub keeps only one run waiting at a time. If it was ok or no, reply again." >/dev/null

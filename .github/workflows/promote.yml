@@ -153,7 +153,8 @@ jobs:
         run: |
           t=$(date -u -d "$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" -q .created_at)" +%s)
           since=$(date -u -d "@$((t - 120))" +%Y-%m-%dT%H:%M:%SZ)
-          n=$(gh run list -R "${GITHUB_REPOSITORY}" --workflow publish.yml --status cancelled -L 20 --json updatedAt -q "[.[] | select(.updatedAt >= \"${since}\")] | length")
+          # (cancelled ones picked out here, not with --status: GitHub's filtered list can leave a run out for a while, as it did one of openframe-linux's)
+          n=$(gh run list -R "${GITHUB_REPOSITORY}" --workflow publish.yml -L 20 --json updatedAt,conclusion -q "[.[] | select(.conclusion == \"cancelled\" and .updatedAt >= \"${since}\")] | length")
           if [ "${n:-0}" -gt 0 ]; then echo "A publish waiting behind this was cancelled: starting it again."; gh workflow run publish.yml -R "${GITHUB_REPOSITORY}" --ref main; fi
 
       - name: Reject
